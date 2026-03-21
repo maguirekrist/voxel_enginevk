@@ -2,6 +2,7 @@
 set(CMAKE_CXX_FLAGS_DEBUG, "/Zi")
 
 add_executable(vulkan_guide
+    pch.h
     main.cpp
     vk_engine.cpp
     vk_engine.h
@@ -107,6 +108,15 @@ set_property(TARGET vulkan_guide PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "$<TARGE
 target_include_directories(vulkan_guide PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(vulkan_guide vkbootstrap libcuckoo vma glm tinyobjloader imgui spirv_reflect stb_image)
 target_link_libraries(vulkan_guide Vulkan::Vulkan sdl2 FastNoise TracyClient)
+
+if (VOXEL_ENGINE_ENABLE_PCH)
+    target_precompile_headers(vulkan_guide PRIVATE pch.h)
+endif()
+
+set_target_properties(vulkan_guide PROPERTIES
+    UNITY_BUILD ${VOXEL_ENGINE_ENABLE_UNITY_BUILD}
+    UNITY_BUILD_BATCH_SIZE 8
+)
 
 target_compile_options(vulkan_guide PRIVATE)
 target_link_options(vulkan_guide PRIVATE)

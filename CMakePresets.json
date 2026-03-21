@@ -1,0 +1,134 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "ninja-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "cacheVariables": {
+        "CMAKE_CXX_STANDARD": "23",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_MAKE_PROGRAM": "C:/Program Files/Microsoft Visual Studio/2022/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
+        "VOXEL_ENGINE_ENABLE_PCH": "ON",
+        "VOXEL_ENGINE_ENABLE_UNITY_BUILD": "OFF"
+      }
+    },
+    {
+      "name": "x64-Debug",
+      "displayName": "Ninja Debug",
+      "inherits": "ninja-base",
+      "binaryDir": "${sourceDir}/out/build/x64-Debug",
+      "installDir": "${sourceDir}/out/install/x64-Debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "ninja-debug-no-pch",
+      "displayName": "Ninja Debug No PCH",
+      "inherits": "x64-Debug",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "cacheVariables": {
+        "VOXEL_ENGINE_ENABLE_PCH": "OFF"
+      }
+    },
+    {
+      "name": "ninja-debug-unity",
+      "displayName": "Ninja Debug Unity",
+      "inherits": "x64-Debug",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "cacheVariables": {
+        "VOXEL_ENGINE_ENABLE_UNITY_BUILD": "ON"
+      }
+    },
+    {
+      "name": "ninja-debug-unity-no-pch",
+      "displayName": "Ninja Debug Unity No PCH",
+      "inherits": "ninja-debug-unity",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "cacheVariables": {
+        "VOXEL_ENGINE_ENABLE_PCH": "OFF"
+      }
+    },
+    {
+      "name": "x64-Release",
+      "displayName": "Ninja Release",
+      "inherits": "ninja-base",
+      "binaryDir": "${sourceDir}/out/build/x64-Release",
+      "installDir": "${sourceDir}/out/install/x64-Release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "ninja-release-no-pch",
+      "displayName": "Ninja Release No PCH",
+      "inherits": "x64-Release",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "cacheVariables": {
+        "VOXEL_ENGINE_ENABLE_PCH": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "build-debug",
+      "displayName": "Build Debug",
+      "configurePreset": "x64-Debug"
+    },
+    {
+      "name": "build-debug-no-pch",
+      "displayName": "Build Debug No PCH",
+      "configurePreset": "ninja-debug-no-pch"
+    },
+    {
+      "name": "build-debug-tests",
+      "displayName": "Build Debug Tests",
+      "configurePreset": "x64-Debug",
+      "targets": [
+        "engine_tests"
+      ]
+    },
+    {
+      "name": "build-debug-unity",
+      "displayName": "Build Debug Unity",
+      "configurePreset": "ninja-debug-unity"
+    },
+    {
+      "name": "build-debug-unity-no-pch",
+      "displayName": "Build Debug Unity No PCH",
+      "configurePreset": "ninja-debug-unity-no-pch"
+    },
+    {
+      "name": "build-release",
+      "displayName": "Build Release",
+      "configurePreset": "x64-Release"
+    },
+    {
+      "name": "build-release-no-pch",
+      "displayName": "Build Release No PCH",
+      "configurePreset": "ninja-release-no-pch"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "test-debug",
+      "displayName": "Test Debug",
+      "configurePreset": "x64-Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

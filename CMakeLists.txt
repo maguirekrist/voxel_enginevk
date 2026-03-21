@@ -1,7 +1,7 @@
 ﻿# CMakeList.txt : CMake project for vulkan_guide, include source and define
 # project specific logic here.
 #
-cmake_minimum_required (VERSION 3.8)
+cmake_minimum_required (VERSION 3.16)
 
 project ("vulkan_guide")
 
@@ -10,7 +10,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED true)
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 set(CMAKE_INSTALL_RPATH "/usr/local/lib")
 
+option(VOXEL_ENGINE_ENABLE_PCH "Enable precompiled headers for local builds" ON)
+option(VOXEL_ENGINE_ENABLE_UNITY_BUILD "Enable unity/jumbo builds for local development" OFF)
+
 include(CTest)
+
+if (MSVC)
+    add_compile_options(/MP)
+endif()
 
 find_package(Vulkan REQUIRED)
 
