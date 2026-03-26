@@ -3,6 +3,7 @@
 #include <vk_types.h>
 #include <FastNoise/FastNoise.h>
 #include "random.h"
+#include <vector>
 
 struct SplinePoint {
     float noiseValue;
@@ -21,11 +22,12 @@ public:
         return *instance;
     }
 
-    // void GenerateChunk(int chunkX, int chunkZ, std::vector<uint8_t>& blockData);
-    std::vector<float> GenerateHeightMap(int chunkX, int chunkZ);
-    //std::vector<float> GenerateDensityMap(int chunkX, int chunkZ);
-    //float SampleNoise3D(int x, int y, int z);
-    float NormalizeHeight(std::vector<float>& map, int yScale, int xScale, int x, int y);
+    std::vector<float> GenerateHeightMap(int chunkX, int chunkZ) const;
+    std::vector<float> GenerateCliffMap(int chunkX, int chunkZ) const;
+    float SampleSurfaceHeight(int worldX, int worldZ) const;
+    float SampleCliffMask(int worldX, int worldZ) const;
+    float SampleDensity(int worldX, int worldY, int worldZ, float surfaceHeight, float cliffMask) const;
+    float NormalizeHeight(std::vector<float>& map, int yScale, int xScale, int x, int y) const;
 private:
     TerrainGenerator() {
         _seed = Random::generate(0, 1337);
@@ -33,6 +35,24 @@ private:
         _erosion = FastNoise::NewFromEncodedNodeTree("FwAAAAAAexQuv83MTL5mZgbAIgApXJNBZmZmvxAAbxKDOg0ACAAAAArXI0AHAAB7FC4/AAAAgD8Aw/XwQQ==");
         _peaks = FastNoise::NewFromEncodedNodeTree("EwCamRk/IgDXo3A/zcwMQBcAuB6FPpqZqcA9Cte+w/XoQCIAexS+QK5HwUAQAIXr0UAPAAkAAABcjyJACQAAXI/CPgB7FK4/AI/C9T0=");
         _continental = FastNoise::NewFromEncodedNodeTree("FwAK16M8w/Wov7geBb8UrkdAIgCkcA1BCtejPA0ABAAAALgeZUAIAAAAAAA/AFyPwj8=");
+
+        auto overhangSource = FastNoise::New<FastNoise::OpenSimplex2S>();
+        auto overhangFractal = FastNoise::New<FastNoise::FractalRidged>();
+        overhangFractal->SetSource(overhangSource);
+        overhangFractal->SetGain(0.55f);
+        overhangFractal->SetWeightedStrength(0.2f);
+        overhangFractal->SetOctaveCount(4);
+        overhangFractal->SetLacunarity(2.1f);
+        _overhangNoise = overhangFractal;
+
+        auto caveSource = FastNoise::New<FastNoise::OpenSimplex2>();
+        auto caveFractal = FastNoise::New<FastNoise::FractalFBm>();
+        caveFractal->SetSource(caveSource);
+        caveFractal->SetGain(0.5f);
+        caveFractal->SetWeightedStrength(0.15f);
+        caveFractal->SetOctaveCount(3);
+        caveFractal->SetLacunarity(2.0f);
+        _caveNoise = caveFractal;
     }   
 
 
@@ -40,6 +60,8 @@ private:
     FastNoise::SmartNode<> _erosion;
     FastNoise::SmartNode<> _peaks;
     FastNoise::SmartNode<> _continental;
+    FastNoise::SmartNode<> _overhangNoise;
+    FastNoise::SmartNode<> _caveNoise;
 
     std::vector<SplinePoint> _erosionSplines = {
         { -1.0f, 50.0f },
@@ -69,6 +91,9 @@ private:
 
     int _seed;
 
-    float map_height(float noise, const std::vector<SplinePoint>& splinePoints);
+    float map_height(float noise, const std::vector<SplinePoint>& splinePoints) const;
+    float SampleMountainMask(int worldX, int worldZ) const;
+    float Sample2DNoise(const FastNoise::SmartNode<>& noise, int worldX, int worldZ) const;
+    float Sample3DNoise(const FastNoise::SmartNode<>& noise, float worldX, float worldY, float worldZ, float frequencyX, float frequencyY, float frequencyZ, int seedOffset = 0) const;
 
 };

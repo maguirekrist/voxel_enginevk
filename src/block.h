@@ -39,6 +39,7 @@ namespace Colors {
     constexpr glm::vec3 red{ 1.0f, 0.0f, 0.0f };
     constexpr glm::vec3 green{ 0.0f, 1.0f, 0.0f };
     constexpr Color blue{ 0, 60, 120 };
+    constexpr Color stone{ 110, 116, 122 };
     constexpr glm::vec3 purple{ 1.0f, 0.0f, 1.0f };
     constexpr glm::vec3 yellow{ 1.0f, 1.0f, 0.0f };
     constexpr glm::vec3 lightBlue{ 0.0f, 1.0f, 1.0f };
@@ -162,10 +163,11 @@ enum BlockType {
     STONE = 3
 };
 
-constexpr Color blockColor[3] = {
+constexpr Color blockColor[4] = {
     Colors::black,
     Colors::lightGreen,
-    Colors::blue
+    Colors::blue,
+    Colors::stone
 };
 
 struct Block {

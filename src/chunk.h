@@ -67,7 +67,7 @@ public:
 
     void reset(ChunkCoord newCoord);
 
-    void generate(TerrainGenerator generator);
+    void generate(const TerrainGenerator& generator);
 
     static constexpr bool is_outside_chunk(const glm::ivec3& localPos)
     {

@@ -321,10 +321,10 @@ void ChunkManager::meshChunk(int threadId)
                     std::shared_ptr<Mesh> newMesh = std::make_shared<Mesh>(landMesh);
                     std::shared_ptr<Mesh> newWaterMesh = std::make_shared<Mesh>(waterMesh);
 
-                    if(waterMesh._vertices.size() > 0)
+                    chunk->_hasWater = waterMesh._vertices.size() > 0;
+                    _renderer._meshSwapQueue.enqueue(std::make_pair(newWaterMesh, chunk->_waterMesh));
+                    if(chunk->_hasWater)
                     {
-                        chunk->_hasWater = true;
-                        _renderer._meshSwapQueue.enqueue(std::make_pair(newWaterMesh, chunk->_waterMesh));
                         _renderer._meshManager._mainMeshUploadQueue.enqueue(newWaterMesh);
                     }
 
