@@ -6,6 +6,14 @@
 
 namespace
 {
+    struct DensityBandRange
+    {
+        float bandHalfSpan{};
+        float surfaceCenter{};
+        int noisyStartY{};
+        int noisyEndY{};
+    };
+
     [[nodiscard]] float clamp01(const float value)
     {
         return std::clamp(value, 0.0f, 1.0f);
@@ -224,24 +232,14 @@ void terrain_generation::fill_density_volume(
     TerrainVolumeBuffer& volumeBuffer)
 {
     volumeBuffer.chunkOrigin = chunkOrigin;
-    std::vector<float> densitySamples(static_cast<size_t>(
-        volumeBuffer.chunkVoxelWidth *
-        volumeBuffer.chunkVoxelHeight *
-        volumeBuffer.chunkVoxelWidth));
-    densityNoise->GenUniformGrid3D(
-        densitySamples.data(),
-        chunkOrigin.x,
-        0,
-        chunkOrigin.y,
-        volumeBuffer.chunkVoxelWidth,
-        volumeBuffer.chunkVoxelHeight,
-        volumeBuffer.chunkVoxelWidth,
-        settings.density.frequency * blockWorldSize,
-        settings.seed + 907);
+    const int chunkVoxelWidth = volumeBuffer.chunkVoxelWidth;
+    const int chunkVoxelHeight = volumeBuffer.chunkVoxelHeight;
+    const float densityFrequency = settings.density.frequency * blockWorldSize;
+    std::vector<DensityBandRange> columnBands(static_cast<size_t>(chunkVoxelWidth * chunkVoxelWidth));
 
-    for (int localZ = 0; localZ < volumeBuffer.chunkVoxelWidth; ++localZ)
+    for (int localZ = 0; localZ < chunkVoxelWidth; ++localZ)
     {
-        for (int localX = 0; localX < volumeBuffer.chunkVoxelWidth; ++localX)
+        for (int localX = 0; localX < chunkVoxelWidth; ++localX)
         {
             const TerrainColumnSample& column = columnScaffold.at(localX, localZ);
             const float normalizedWeirdness = clamp01(
@@ -252,69 +250,95 @@ void terrain_generation::fill_density_volume(
             const float surfaceCenter = static_cast<float>(column.surfaceHeight) + 0.5f;
             const float lowerEdge = surfaceCenter - bandHalfSpan;
             const float upperEdge = surfaceCenter + bandHalfSpan;
-            for (int y = 0; y < volumeBuffer.chunkVoxelHeight; ++y)
-            {
-                TerrainVolumeCell& cell = volumeBuffer.at(localX, y, localZ);
-                const float sampleCenter = static_cast<float>(y) + 0.5f;
-                const size_t densityIndex = static_cast<size_t>(
-                    ((localZ * volumeBuffer.chunkVoxelHeight + y) * volumeBuffer.chunkVoxelWidth) + localX);
 
-                if (bandHalfSpan <= std::numeric_limits<float>::epsilon())
+            DensityBandRange& band = columnBands[grid2d_index(chunkVoxelWidth, localX, localZ)];
+            band.bandHalfSpan = bandHalfSpan;
+            band.surfaceCenter = surfaceCenter;
+            band.noisyStartY = std::clamp(
+                static_cast<int>(std::ceil(lowerEdge - 0.5f)),
+                0,
+                chunkVoxelHeight);
+            band.noisyEndY = std::clamp(
+                static_cast<int>(std::floor(upperEdge - 0.5f)),
+                -1,
+                chunkVoxelHeight - 1);
+        }
+    }
+
+    for (int localZ = 0; localZ < chunkVoxelWidth; ++localZ)
+    {
+        for (int localX = 0; localX < chunkVoxelWidth; ++localX)
+        {
+            const TerrainColumnSample& column = columnScaffold.at(localX, localZ);
+            const DensityBandRange& band = columnBands[grid2d_index(chunkVoxelWidth, localX, localZ)];
+
+            auto set_solid_cell = [&](TerrainVolumeCell& cell, const int y, const bool nearSurface)
+            {
+                cell.density = nearSurface ? static_cast<float>(column.surfaceHeight + 1 - y) : 1.0f;
+                cell.material = MaterialClass::Stone;
+                cell.featureId = 0u;
+                cell.surfaceAffinity = nearSurface ? 1.0f : 0.0f;
+            };
+
+            auto set_air_cell = [&](TerrainVolumeCell& cell)
+            {
+                cell.density = -1.0f;
+                cell.material = MaterialClass::Air;
+                cell.featureId = 0u;
+                cell.surfaceAffinity = 0.0f;
+            };
+
+            if (band.bandHalfSpan <= std::numeric_limits<float>::epsilon())
+            {
+                for (int y = 0; y < chunkVoxelHeight; ++y)
                 {
+                    TerrainVolumeCell& cell = volumeBuffer.at(localX, y, localZ);
                     if (y <= column.surfaceHeight)
                     {
-                        cell.density = static_cast<float>(column.surfaceHeight + 1 - y);
-                        cell.material = MaterialClass::Stone;
-                        cell.featureId = 0u;
-                        cell.surfaceAffinity = y == column.surfaceHeight ? 1.0f : 0.0f;
+                        set_solid_cell(cell, y, y == column.surfaceHeight);
                     }
                     else
                     {
-                        cell.density = -1.0f;
-                        cell.material = MaterialClass::Air;
-                        cell.featureId = 0u;
-                        cell.surfaceAffinity = 0.0f;
+                        set_air_cell(cell);
                     }
-                    continue;
                 }
+                continue;
+            }
 
-                if (sampleCenter < lowerEdge)
-                {
-                    cell.density = 1.0f;
-                    cell.material = MaterialClass::Stone;
-                    cell.featureId = 0u;
-                    cell.surfaceAffinity = 0.0f;
-                    continue;
-                }
+            const int solidEndY = std::min(chunkVoxelHeight - 1, band.noisyStartY - 1);
+            for (int y = 0; y <= solidEndY; ++y)
+            {
+                set_solid_cell(volumeBuffer.at(localX, y, localZ), y, false);
+            }
 
-                if (sampleCenter > upperEdge)
-                {
-                    cell.density = -1.0f;
-                    cell.material = MaterialClass::Air;
-                    cell.featureId = 0u;
-                    cell.surfaceAffinity = 0.0f;
-                    continue;
-                }
-
-                const float verticalDistance = std::abs(sampleCenter - surfaceCenter);
-                const float normalizedDistance = clamp01(verticalDistance / bandHalfSpan);
+            const int noisyStartY = std::max(0, band.noisyStartY);
+            const int noisyEndY = std::min(chunkVoxelHeight - 1, band.noisyEndY);
+            for (int y = noisyStartY; y <= noisyEndY; ++y)
+            {
+                TerrainVolumeCell& cell = volumeBuffer.at(localX, y, localZ);
+                const float sampleCenter = static_cast<float>(y) + 0.5f;
+                const float verticalDistance = std::abs(sampleCenter - band.surfaceCenter);
+                const float normalizedDistance = clamp01(verticalDistance / band.bandHalfSpan);
                 const float noiseWeight = 1.0f - normalizedDistance;
-                const float surfaceAnchor = (surfaceCenter - sampleCenter) / bandHalfSpan;
+                const float surfaceAnchor = (band.surfaceCenter - sampleCenter) / band.bandHalfSpan;
+                const float densitySample = densityNoise->GenSingle3D(
+                    static_cast<float>(chunkOrigin.x + localX) * densityFrequency,
+                    static_cast<float>(y) * densityFrequency,
+                    static_cast<float>(chunkOrigin.y + localZ) * densityFrequency,
+                    settings.seed + 907);
                 const float densityValue =
                     surfaceAnchor +
-                    (densitySamples[densityIndex] * settings.density.strength * noiseWeight);
+                    (densitySample * settings.density.strength * noiseWeight);
 
                 cell.density = densityValue;
                 cell.featureId = 0u;
-                cell.surfaceAffinity = clamp01(1.0f - std::abs(surfaceCenter - sampleCenter));
-                if (densityValue > 0.0f)
-                {
-                    cell.material = MaterialClass::Stone;
-                }
-                else
-                {
-                    cell.material = MaterialClass::Air;
-                }
+                cell.surfaceAffinity = clamp01(1.0f - std::abs(band.surfaceCenter - sampleCenter));
+                cell.material = densityValue > 0.0f ? MaterialClass::Stone : MaterialClass::Air;
+            }
+
+            for (int y = std::max(noisyEndY + 1, 0); y < chunkVoxelHeight; ++y)
+            {
+                set_air_cell(volumeBuffer.at(localX, y, localZ));
             }
         }
     }

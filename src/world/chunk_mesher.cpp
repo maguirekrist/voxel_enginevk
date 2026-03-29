@@ -44,7 +44,7 @@ std::shared_ptr<ChunkMeshData> ChunkMesher::generate_mesh()
     for (int x = 0; x < chunkVoxelWidth; ++x) {
         for (int y = 0; y < chunkVoxelHeight; ++y) {
             for (int z = 0; z < chunkVoxelWidth; ++z) {
-                const Block block = chunk->blocks[x][y][z];
+                const Block& block = chunk->blocks[x][y][z];
                 const BlockEmissionDef emission = get_block_emission(block._type);
                 if (emission.hasGlow)
                 {

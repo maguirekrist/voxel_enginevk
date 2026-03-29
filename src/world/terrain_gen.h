@@ -350,7 +350,9 @@ private:
     TerrainGenerator();
     ~TerrainGenerator() = default;
 
-    [[nodiscard]] WorldRegionScaffold2D generate_region_scaffold(int chunkX, int chunkZ) const;
+    [[nodiscard]] const WorldRegionScaffold2D& region_scaffold_for(int chunkX, int chunkZ) const;
+    [[nodiscard]] const ChunkTerrainData& chunk_data_for(int chunkX, int chunkZ) const;
+    [[nodiscard]] WorldRegionScaffold2D build_region_scaffold(int chunkX, int chunkZ) const;
     [[nodiscard]] ChunkTerrainData build_chunk_data(int chunkX, int chunkZ) const;
     static void normalize_settings(TerrainGeneratorSettings& settings, int chunkVoxelHeight, float blockWorldSize);
     void rebuild_noise();

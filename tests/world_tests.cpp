@@ -65,6 +65,11 @@ namespace
 
     bool appearance_buffer_is_empty(const AppearanceBuffer& appearanceBuffer)
     {
+        if (appearanceBuffer.voxels.empty())
+        {
+            return true;
+        }
+
         for (int z = 0; z < static_cast<int>(CHUNK_SIZE); ++z)
         {
             for (int x = 0; x < static_cast<int>(CHUNK_SIZE); ++x)
@@ -439,12 +444,8 @@ TEST(TerrainGeneratorTest, ChunkPipelineBuildsConsistentHeightfieldProducts)
     EXPECT_EQ(
         generation.volumeBuffer.cells.size(),
         static_cast<size_t>(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE));
-    EXPECT_EQ(
-        generation.surfaceClassification.faces.size(),
-        static_cast<size_t>(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE));
-    EXPECT_EQ(
-        generation.appearanceBuffer.voxels.size(),
-        static_cast<size_t>(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE));
+    EXPECT_TRUE(generation.surfaceClassification.faces.empty());
+    EXPECT_TRUE(generation.appearanceBuffer.voxels.empty());
     EXPECT_TRUE(generation.featureInstances.features.empty());
 
     EXPECT_EQ(sampled.surfaceHeight, pipelineColumn.surfaceHeight);
@@ -603,8 +604,7 @@ TEST(TerrainGeneratorTest, ChunkGenerationKeepsDefaultTerrainAppearance)
 
     chunkData.generate();
 
-    ASSERT_NE(chunkData.terrainAppearance, nullptr);
-    EXPECT_TRUE(appearance_buffer_is_empty(*chunkData.terrainAppearance));
+    EXPECT_EQ(chunkData.terrainAppearance, nullptr);
 }
 
 TEST(WorldGenConfigRepositoryTest, SavesAndLoadsSettingsRoundTrip)

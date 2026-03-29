@@ -43,7 +43,14 @@ void ChunkData::generate()
         .chunkData = this
     };
     voxelDecorations = DecorationRegistry::instance().generate_for_chunk(decorationContext);
-    terrainAppearance = std::make_shared<AppearanceBuffer>(std::move(generation.appearanceBuffer));
+    if (!generation.appearanceBuffer.voxels.empty())
+    {
+        terrainAppearance = std::make_shared<AppearanceBuffer>(std::move(generation.appearanceBuffer));
+    }
+    else
+    {
+        terrainAppearance.reset();
+    }
 }
 
 void ChunkData::apply_structure_edits(const std::span<const StructureBlockEdit> edits)

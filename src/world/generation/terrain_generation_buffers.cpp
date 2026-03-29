@@ -101,5 +101,10 @@ TerrainAppearanceVoxel& AppearanceBuffer::at(const int localX, const int y, cons
 
 uint32_t AppearanceBuffer::packed_color(const int localX, const int y, const int localZ) const
 {
+    if (voxels.empty())
+    {
+        return 0u;
+    }
+
     return at(localX, y, localZ).color;
 }
