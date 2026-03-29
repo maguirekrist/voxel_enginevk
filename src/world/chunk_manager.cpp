@@ -30,7 +30,7 @@ ChunkManager::~ChunkManager() = default;
 
 void ChunkManager::update_player_position(const glm::vec3& position)
 {
-    const ChunkCoord playerChunk = World::get_chunk_coordinates(position);
+    const ChunkCoord playerChunk = World::get_chunk_coordinates(position, _geometry);
 
     if (playerChunk != _lastPlayerChunk || _initialLoad)
     {
@@ -106,7 +106,10 @@ std::optional<ChunkManager::ChunkDebugState> ChunkManager::debug_state(const Chu
 
 void ChunkManager::initialize_map(const MapRange mapRange)
 {
-    m_chunkCache = std::make_unique<ChunkCache>(_viewDistance);
+    m_chunkCache = std::make_unique<ChunkCache>(
+        _viewDistance,
+        _geometry.chunk_voxel_width(),
+        _geometry.chunk_voxel_height());
     _runtimeByChunk.clear();
 
     for (auto& chunk : m_chunkCache->m_chunks)
@@ -165,7 +168,7 @@ void ChunkManager::regenerate_world()
         }
 
         const ChunkCoord coord = chunk->_data != nullptr ? chunk->_data->coord : ChunkCoord{};
-        chunk->reset(coord);
+        chunk->reset(coord, _geometry.chunk_voxel_width(), _geometry.chunk_voxel_height());
         reset_chunk_runtime(chunk);
         _renderResetEvents.enqueue(ChunkRenderResetEvent{
             .chunk = chunk,
@@ -195,6 +198,15 @@ void ChunkManager::apply_streaming_settings(const ChunkStreamingSettings& settin
 int ChunkManager::view_distance() const noexcept
 {
     return _viewDistance;
+}
+
+void ChunkManager::set_world_geometry(const WorldGeometrySettings& settings) noexcept
+{
+    _geometry = WorldGeometry(settings);
+    TerrainGenerator::instance().set_world_geometry(
+        _geometry.chunk_voxel_width(),
+        _geometry.chunk_voxel_height(),
+        _geometry.block_world_size());
 }
 
 void ChunkManager::notify_chunk_uploaded(Chunk* chunk, const uint32_t generationId, const uint64_t neighborhoodSignature)
@@ -347,7 +359,7 @@ void ChunkManager::apply_pending_world_edits()
 {
     while (const std::optional<BlockEdit> edit = _worldEditQueue.try_dequeue())
     {
-        Chunk* const ownerChunk = get_chunk(World::get_chunk_coordinates(edit->worldPos));
+        Chunk* const ownerChunk = get_chunk(World::get_chunk_coordinates(glm::vec3(edit->worldPos), _geometry));
         if (ownerChunk == nullptr)
         {
             continue;
@@ -366,7 +378,7 @@ void ChunkManager::apply_pending_world_edits()
         }
 
         const glm::ivec3 localPos = ownerRecord.data->to_local_position(edit->worldPos);
-        if (Chunk::is_outside_chunk(localPos))
+        if (Chunk::is_outside_chunk(localPos, ownerRecord.data->voxelWidth, ownerRecord.data->voxelHeight))
         {
             continue;
         }
@@ -385,7 +397,7 @@ void ChunkManager::apply_pending_world_edits()
         updatedBlock._localLight = {};
         existingBlock = updatedBlock;
 
-        for (const DirtyChunkMark& mark : _dirtyTracker.affected_chunks(ownerRecord.coord, localPos))
+        for (const DirtyChunkMark& mark : _dirtyTracker.affected_chunks(ownerRecord.coord, localPos, ownerRecord.data->voxelWidth))
         {
             if (Chunk* const dirtyChunk = get_chunk(mark.coord))
             {
@@ -564,11 +576,17 @@ void ChunkManager::queue_generate(Chunk* const chunk)
     record.dataState = DataState::Generating;
     const uint32_t generationId = record.chunkGenerationId;
     const ChunkCoord coord = record.coord;
-    const glm::ivec2 position = record.data != nullptr ? record.data->position : glm::ivec2(coord.x * CHUNK_SIZE, coord.z * CHUNK_SIZE);
+    const glm::ivec2 position = record.data != nullptr
+        ? record.data->position
+        : glm::ivec2(coord.x * _geometry.chunk_voxel_width(), coord.z * _geometry.chunk_voxel_width());
 
     _threadPool.post([this, chunk, generationId, coord, position]() noexcept
     {
-        auto generated = std::make_shared<ChunkData>(coord, position);
+        auto generated = std::make_shared<ChunkData>(
+            coord,
+            position,
+            _geometry.chunk_voxel_width(),
+            _geometry.chunk_voxel_height());
         generated->generate();
 
         _generateResults.enqueue(ChunkGenerateResult{
@@ -621,10 +639,11 @@ void ChunkManager::queue_mesh(Chunk* const chunk, const uint64_t neighborhoodSig
     record.meshState = MeshState::Meshing;
     const uint32_t generationId = record.chunkGenerationId;
     const uint32_t dataVersion = record.dataVersion;
+    const WorldGeometry geometry = _geometry;
 
-    _threadPool.post([this, chunk, generationId, dataVersion, neighborhoodSignature, neighborhood]() noexcept
+    _threadPool.post([this, chunk, generationId, dataVersion, neighborhoodSignature, neighborhood, geometry]() noexcept
     {
-        ChunkMesher mesher{ neighborhood, _ambientOcclusionEnabled };
+        ChunkMesher mesher{ neighborhood, geometry, _ambientOcclusionEnabled };
         auto meshData = mesher.generate_mesh();
 
         _meshResults.enqueue(ChunkMeshBuildResult{

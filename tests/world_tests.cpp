@@ -16,6 +16,7 @@
 #include "world/dynamic_light_registry.h"
 #include "world/terrain_gen.h"
 #include "world/world_light_sampler.h"
+#include "world/world_geometry.h"
 
 using test_support::TestJsonDocumentStore;
 using test_support::make_empty_chunk;
@@ -141,6 +142,26 @@ TEST(WorldCollisionTest, IntersectsSolidBlocksEnumeratesOverlappingVoxelRange)
     }));
 }
 
+TEST(WorldCollisionTest, IntersectsSolidBlocksRespectsCustomBlockWorldSize)
+{
+    WorldGeometrySettings settings{};
+    settings.chunkVoxelWidth = 16;
+    settings.chunkWorldWidth = 8.0f;
+    settings.chunkWorldHeight = 128.0f;
+    normalize_world_geometry_settings(settings);
+    const WorldGeometry geometry(settings);
+
+    const AABB bounds{
+        .min = glm::vec3(0.6f, 1.5f, 2.1f),
+        .max = glm::vec3(0.9f, 2.2f, 2.4f)
+    };
+
+    EXPECT_TRUE(WorldCollision::intersects_solid_blocks(bounds, geometry, [](const glm::ivec3& blockPos) -> bool
+    {
+        return blockPos == glm::ivec3(1, 3, 4);
+    }));
+}
+
 TEST(ChunkLightingTest, SkylightDistinguishesOpenSkyFromRoofedCells)
 {
     auto center = make_empty_chunk({0, 0});
@@ -217,10 +238,7 @@ TEST(ChunkLightingTest, LampLocalLightPropagatesAndIsBlockedBySolidWall)
 
 TEST(WorldLightSamplerTest, SamplesBakedLightFromLitChunkData)
 {
-    ChunkData chunk{
-        .coord = ChunkCoord{0, 0},
-        .position = glm::ivec2(0, 0)
-    };
+    ChunkData chunk{ ChunkCoord{0, 0}, glm::ivec2(0, 0) };
 
     chunk.blocks[3][9][4] = Block{
         ._solid = false,
@@ -237,6 +255,34 @@ TEST(WorldLightSamplerTest, SamplesBakedLightFromLitChunkData)
     EXPECT_NEAR(sampled.bakedLocalLight.r, 6.0f / static_cast<float>(MAX_LIGHT_LEVEL), 0.0001f);
     EXPECT_NEAR(sampled.bakedLocalLight.g, 3.0f / static_cast<float>(MAX_LIGHT_LEVEL), 0.0001f);
     EXPECT_NEAR(sampled.bakedLocalLight.b, 0.0f, 0.0001f);
+}
+
+TEST(WorldLightSamplerTest, SamplesBakedLightUsingGeometryAwareWorldCoordinates)
+{
+    ChunkData chunk{ ChunkCoord{0, 0}, glm::ivec2(0, 0) };
+    chunk.blocks[3][9][4] = Block{
+        ._solid = false,
+        ._sunlight = 10,
+        ._type = BlockType::AIR,
+        ._localLight = LocalLight{ .r = 2, .g = 4, .b = 6 }
+    };
+
+    WorldGeometrySettings settings{};
+    settings.chunkVoxelWidth = 16;
+    settings.chunkWorldWidth = 8.0f;
+    settings.chunkWorldHeight = 128.0f;
+    normalize_world_geometry_settings(settings);
+    const WorldGeometry geometry(settings);
+
+    const world_lighting::SampledWorldLight sampled = world_lighting::sample_baked_world_light(
+        chunk,
+        geometry,
+        glm::vec3(1.6f, 4.6f, 2.2f));
+
+    EXPECT_NEAR(sampled.bakedSunlight, 10.0f / static_cast<float>(MAX_LIGHT_LEVEL), 0.0001f);
+    EXPECT_NEAR(sampled.bakedLocalLight.r, 2.0f / static_cast<float>(MAX_LIGHT_LEVEL), 0.0001f);
+    EXPECT_NEAR(sampled.bakedLocalLight.g, 4.0f / static_cast<float>(MAX_LIGHT_LEVEL), 0.0001f);
+    EXPECT_NEAR(sampled.bakedLocalLight.b, 6.0f / static_cast<float>(MAX_LIGHT_LEVEL), 0.0001f);
 }
 
 TEST(WorldLightSamplerTest, SamplesDynamicLightsWithAffectMaskFiltering)
@@ -332,6 +378,35 @@ TEST(TerrainGeneratorTest, ApplyingSettingsChangesGeneratedTerrain)
     EXPECT_TRUE(anyChanged);
 }
 
+TEST(TerrainGeneratorTest, HigherFidelityPreservesPhysicalTerrainShapeAtMatchingWorldPosition)
+{
+    TerrainGenerator& generator = TerrainGenerator::instance();
+    const TerrainGeneratorSettings originalSettings = generator.settings();
+    const int originalVoxelWidth = generator.chunk_voxel_width();
+    const int originalVoxelHeight = generator.chunk_voxel_height();
+    const float originalBlockWorldSize = generator.block_world_size();
+
+    generator.set_world_geometry(16, 256, 1.0f);
+    generator.apply_settings(originalSettings);
+    const TerrainColumnSample baseline = generator.SampleColumn(96, -64);
+
+    generator.set_world_geometry(24, 384, 2.0f / 3.0f);
+    generator.apply_settings(originalSettings);
+    const TerrainColumnSample dense = generator.SampleColumn(144, -96);
+
+    generator.set_world_geometry(originalVoxelWidth, originalVoxelHeight, originalBlockWorldSize);
+    generator.apply_settings(originalSettings);
+
+    EXPECT_NEAR(baseline.noise.continentalness, dense.noise.continentalness, 0.0001f);
+    EXPECT_NEAR(baseline.noise.erosion, dense.noise.erosion, 0.0001f);
+    EXPECT_NEAR(baseline.noise.peaksValleys, dense.noise.peaksValleys, 0.0001f);
+    EXPECT_NEAR(baseline.noise.weirdness, dense.noise.weirdness, 0.0001f);
+    EXPECT_NEAR(
+        static_cast<float>(baseline.surfaceHeight),
+        static_cast<float>(dense.surfaceHeight) * (2.0f / 3.0f),
+        1.0f);
+}
+
 TEST(TerrainGeneratorTest, ChunkPipelineBuildsConsistentHeightfieldProducts)
 {
     TerrainGenerator& generator = TerrainGenerator::instance();
@@ -424,8 +499,8 @@ TEST(TerrainGeneratorTest, HighWeirdnessCanCreateMultiSpanColumns)
         for (int chunkX = -2; chunkX <= 2 && !foundMultiSpanColumn; ++chunkX)
         {
             ChunkData chunkData{
-                .coord = ChunkCoord{chunkX, chunkZ},
-                .position = glm::ivec2(chunkX * static_cast<int>(CHUNK_SIZE), chunkZ * static_cast<int>(CHUNK_SIZE))
+                ChunkCoord{chunkX, chunkZ},
+                glm::ivec2(chunkX * static_cast<int>(CHUNK_SIZE), chunkZ * static_cast<int>(CHUNK_SIZE))
             };
             const WorldGenerationChunkResult generation = generator.GenerateChunkPipeline(chunkData.position.x, chunkData.position.y);
             generator.RasterizeChunkTerrain(generation, chunkData);
@@ -489,8 +564,8 @@ TEST(TerrainGeneratorTest, VolumetricTerrainRasterizesStoneSolids)
         for (int chunkX = -6; chunkX <= 6 && !foundSolidStoneVoxel; ++chunkX)
         {
             ChunkData chunkData{
-                .coord = ChunkCoord{chunkX, chunkZ},
-                .position = glm::ivec2(chunkX * static_cast<int>(CHUNK_SIZE), chunkZ * static_cast<int>(CHUNK_SIZE))
+                ChunkCoord{chunkX, chunkZ},
+                glm::ivec2(chunkX * static_cast<int>(CHUNK_SIZE), chunkZ * static_cast<int>(CHUNK_SIZE))
             };
             const WorldGenerationChunkResult generation = generator.GenerateChunkPipeline(chunkData.position.x, chunkData.position.y);
             generator.RasterizeChunkTerrain(generation, chunkData);
@@ -524,10 +599,7 @@ TEST(TerrainGeneratorTest, VolumetricTerrainRasterizesStoneSolids)
 
 TEST(TerrainGeneratorTest, ChunkGenerationKeepsDefaultTerrainAppearance)
 {
-    ChunkData chunkData{
-        .coord = ChunkCoord{8, -4},
-        .position = glm::ivec2(128, -64)
-    };
+    ChunkData chunkData{ ChunkCoord{8, -4}, glm::ivec2(128, -64) };
 
     chunkData.generate();
 

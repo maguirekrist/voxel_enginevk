@@ -118,6 +118,7 @@ namespace settings
         [[nodiscard]] ViewDistanceRuntimeSettings view_distance_runtime_settings() const noexcept;
         [[nodiscard]] AmbientOcclusionRuntimeSettings ambient_occlusion_runtime_settings() const noexcept;
         [[nodiscard]] PlayerRuntimeSettings player_runtime_settings() const noexcept;
+        void set_chunk_world_width(float chunkWorldWidth, bool replayCurrent = true);
 
         template <typename Mutator>
         bool mutate(Mutator&& mutator)
@@ -143,13 +144,14 @@ namespace settings
     private:
         static bool equal_persistence(const GameSettingsPersistence& lhs, const GameSettingsPersistence& rhs) noexcept;
         static void normalize(GameSettingsPersistence& persistence);
-        static ViewDistanceRuntimeSettings make_view_distance_runtime(const GameSettingsPersistence& persistence) noexcept;
+        [[nodiscard]] ViewDistanceRuntimeSettings make_view_distance_runtime(const GameSettingsPersistence& persistence) const noexcept;
         static AmbientOcclusionRuntimeSettings make_ambient_occlusion_runtime(const GameSettingsPersistence& persistence) noexcept;
         static PlayerRuntimeSettings make_player_runtime(const GameSettingsPersistence& persistence) noexcept;
 
         void dispatch_changes(const GameSettingsPersistence& previous, const GameSettingsPersistence& current);
 
         GameSettingsPersistence _persistence{};
+        float _chunkWorldWidth{static_cast<float>(CHUNK_SIZE)};
         std::vector<ViewDistanceHandler> _viewDistanceHandlers{};
         std::vector<AmbientOcclusionHandler> _ambientOcclusionHandlers{};
         std::vector<PlayerSettingsHandler> _playerSettingsHandlers{};

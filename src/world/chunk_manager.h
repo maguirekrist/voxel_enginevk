@@ -9,6 +9,7 @@
 #include "chunk_record.h"
 #include "chunk_scheduler.h"
 #include "thread_pool.h"
+#include "world_geometry.h"
 #include "world_edit_queue.h"
 
 
@@ -104,6 +105,8 @@ public:
     [[nodiscard]] bool ambient_occlusion_enabled() const noexcept;
     void apply_streaming_settings(const ChunkStreamingSettings& settings);
     [[nodiscard]] int view_distance() const noexcept;
+    void set_world_geometry(const WorldGeometrySettings& settings) noexcept;
+    [[nodiscard]] const WorldGeometry& geometry() const noexcept { return _geometry; }
     bool try_dequeue_render_reset(ChunkRenderResetEvent& event);
     bool try_dequeue_render_ready(ChunkRenderReadyEvent& event);
 
@@ -163,6 +166,7 @@ private:
     bool _ambientOcclusionEnabled{false};
     int _viewDistance{GameConfig::DEFAULT_VIEW_DISTANCE};
     ChunkCoord _lastPlayerChunk = {0, 0};
+    WorldGeometry _geometry{};
 
     std::unordered_map<Chunk*, ChunkRuntime> _runtimeByChunk;
     moodycamel::BlockingConcurrentQueue<ChunkRenderResetEvent> _renderResetEvents;

@@ -77,6 +77,7 @@ TEST(SettingsManagerTest, ViewDistanceHandlersReceiveDerivedRuntimeValues)
     EXPECT_EQ(notifications, 1);
     EXPECT_EQ(last.viewDistance, GameConfig::DEFAULT_VIEW_DISTANCE);
     EXPECT_EQ(last.maximumResidentChunks, maximum_chunks_for_view_distance(GameConfig::DEFAULT_VIEW_DISTANCE));
+    EXPECT_FLOAT_EQ(last.fogRadius, (static_cast<float>(CHUNK_SIZE) * static_cast<float>(GameConfig::DEFAULT_VIEW_DISTANCE)) - 60.0f);
 
     const bool changed = manager.mutate([](settings::GameSettingsPersistence& persistence)
     {
@@ -87,6 +88,10 @@ TEST(SettingsManagerTest, ViewDistanceHandlersReceiveDerivedRuntimeValues)
     EXPECT_EQ(notifications, 2);
     EXPECT_EQ(last.viewDistance, 18);
     EXPECT_EQ(last.maximumResidentChunks, maximum_chunks_for_view_distance(18));
+
+    manager.set_chunk_world_width(24.0f);
+    EXPECT_EQ(notifications, 3);
+    EXPECT_FLOAT_EQ(last.fogRadius, (24.0f * 18.0f) - 60.0f);
 }
 
 TEST(SettingsManagerTest, AmbientOcclusionUpdatesOnlyRelevantSubscribers)

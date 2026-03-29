@@ -38,7 +38,10 @@ std::vector<Chunk*> ChunkCache::slide_east()
     {
         auto chunkIndex = wrapped_index_col + (i * m_width);
         auto chunk = m_chunks[chunkIndex].get();
-        chunk->reset(ChunkCoord{chunk->_data->coord.x, m_origin.z + m_radius + 1});
+        chunk->reset(
+            ChunkCoord{chunk->_data->coord.x, m_origin.z + m_radius + 1},
+            m_chunkVoxelWidth,
+            m_chunkVoxelHeight);
         chunks.push_back(chunk);
     }
     m_origin.z += 1;
@@ -56,7 +59,10 @@ std::vector<Chunk*> ChunkCache::slide_west()
     {
         auto chunkIndex = wrapped_index_col + (i * m_width);
         auto chunk = m_chunks[chunkIndex].get();
-        chunk->reset(ChunkCoord{chunk->_data->coord.x, m_origin.z - m_radius - 1});
+        chunk->reset(
+            ChunkCoord{chunk->_data->coord.x, m_origin.z - m_radius - 1},
+            m_chunkVoxelWidth,
+            m_chunkVoxelHeight);
         chunks.push_back(chunk);
     }
     m_origin.z -= 1;
@@ -75,7 +81,10 @@ std::vector<Chunk*> ChunkCache::slide_north()
     {
         auto chunkIndex = i + (wrapped_index_row * m_width);
         auto chunk = m_chunks[chunkIndex].get();
-        chunk->reset(ChunkCoord{m_origin.x + m_radius + 1, chunk->_data->coord.z});
+        chunk->reset(
+            ChunkCoord{m_origin.x + m_radius + 1, chunk->_data->coord.z},
+            m_chunkVoxelWidth,
+            m_chunkVoxelHeight);
         chunks.push_back(chunk);
     }
     m_origin.x += 1;
@@ -94,7 +103,10 @@ std::vector<Chunk*> ChunkCache::slide_south()
     {
         auto chunkIndex = i + (wrapped_index_row * m_width);
         auto chunk = m_chunks[chunkIndex].get();
-        chunk->reset(ChunkCoord{m_origin.x - m_radius - 1, chunk->_data->coord.z});
+        chunk->reset(
+            ChunkCoord{m_origin.x - m_radius - 1, chunk->_data->coord.z},
+            m_chunkVoxelWidth,
+            m_chunkVoxelHeight);
         chunks.push_back(chunk);
     }
 
@@ -102,8 +114,12 @@ std::vector<Chunk*> ChunkCache::slide_south()
     return chunks;
 }
 
-ChunkCache::ChunkCache(const int view_distance) : m_radius(view_distance),
-    m_width(view_distance * 2 + 1), m_chunks(m_width * m_width)
+ChunkCache::ChunkCache(const int view_distance, const int chunkVoxelWidth, const int chunkVoxelHeight) :
+    m_radius(view_distance),
+    m_width(view_distance * 2 + 1),
+    m_chunkVoxelWidth(chunkVoxelWidth),
+    m_chunkVoxelHeight(chunkVoxelHeight),
+    m_chunks(m_width * m_width)
 {
     if (view_distance == 0)
     {
@@ -116,7 +132,10 @@ ChunkCache::ChunkCache(const int view_distance) : m_radius(view_distance),
         {
             auto x_index = x + m_radius;
             auto z_index = z + m_radius;
-            m_chunks[z_index + (x_index * m_width)] = std::make_unique<Chunk>(ChunkCoord{x, z});
+            m_chunks[z_index + (x_index * m_width)] = std::make_unique<Chunk>(
+                ChunkCoord{x, z},
+                m_chunkVoxelWidth,
+                m_chunkVoxelHeight);
         }
     }
 
@@ -124,7 +143,11 @@ ChunkCache::ChunkCache(const int view_distance) : m_radius(view_distance),
     m_origin_buf_z = m_radius;
 
     std::println("Chunk Cache created with {} chunks, totallying to {}", m_chunks.size(), m_chunks.size() * (sizeof(Chunk) + sizeof(ChunkData)));
-    std::println("Size of chunk blocks {}", sizeof(ChunkBlocks));
+    std::println(
+        "Chunk voxel dimensions {}x{}x{}",
+        m_chunkVoxelWidth,
+        m_chunkVoxelHeight,
+        m_chunkVoxelWidth);
 }
 
 ChunkCache::~ChunkCache() = default;

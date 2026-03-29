@@ -3,9 +3,13 @@
 #include <tracy/Tracy.hpp>
 #include <render/mesh_release_queue.h>
 
-void Chunk::reset(const ChunkCoord chunkCoord)
+void Chunk::reset(const ChunkCoord chunkCoord, const int chunkVoxelWidth, const int chunkVoxelHeight)
 {
-    _data = std::make_shared<ChunkData>(chunkCoord, glm::ivec2(chunkCoord.x * CHUNK_SIZE, chunkCoord.z * CHUNK_SIZE));
+    _data = std::make_shared<ChunkData>(
+        chunkCoord,
+        glm::ivec2(chunkCoord.x * chunkVoxelWidth, chunkCoord.z * chunkVoxelWidth),
+        chunkVoxelWidth,
+        chunkVoxelHeight);
     _state = ChunkState::Uninitialized;
     _gen.fetch_add(1, std::memory_order_acq_rel);
 
@@ -52,7 +56,7 @@ void ChunkData::apply_structure_edits(const std::span<const StructureBlockEdit> 
         }
 
         const glm::ivec3 localPos = to_local_position(edit.worldPosition);
-        if (Chunk::is_outside_chunk(localPos))
+        if (Chunk::is_outside_chunk(localPos, voxelWidth, voxelHeight))
         {
             continue;
         }
@@ -64,11 +68,11 @@ void ChunkData::apply_structure_edits(const std::span<const StructureBlockEdit> 
 bool ChunkData::contains_world_position(const glm::ivec3& worldPos) const
 {
     return worldPos.x >= position.x &&
-        worldPos.x < position.x + static_cast<int>(CHUNK_SIZE) &&
+        worldPos.x < position.x + voxelWidth &&
         worldPos.z >= position.y &&
-        worldPos.z < position.y + static_cast<int>(CHUNK_SIZE) &&
+        worldPos.z < position.y + voxelWidth &&
         worldPos.y >= 0 &&
-        worldPos.y < static_cast<int>(CHUNK_HEIGHT);
+        worldPos.y < voxelHeight;
 }
 
 glm::ivec3 ChunkData::to_local_position(const glm::ivec3& worldPos) const
@@ -87,8 +91,12 @@ ChunkMeshData::~ChunkMeshData()
     render::enqueue_mesh_release(std::move(glowMesh));
 }
 
-Chunk::Chunk(const ChunkCoord coord) :
-    _data(std::make_shared<ChunkData>(coord, glm::ivec2(coord.x * CHUNK_SIZE, coord.z * CHUNK_SIZE))),
+Chunk::Chunk(const ChunkCoord coord, const int chunkVoxelWidth, const int chunkVoxelHeight) :
+    _data(std::make_shared<ChunkData>(
+        coord,
+        glm::ivec2(coord.x * chunkVoxelWidth, coord.z * chunkVoxelWidth),
+        chunkVoxelWidth,
+        chunkVoxelHeight)),
     _meshData(std::make_shared<ChunkMeshData>())
 {
 }
@@ -102,10 +110,10 @@ glm::ivec3 Chunk::get_world_pos(const glm::ivec3& localPos) const
     return { localPos.x + _data->position.x, localPos.y, localPos.z + _data->position.y };
 }
 
-std::optional<Direction> Chunk::get_chunk_direction(const glm::ivec3& localPos)
+std::optional<Direction> Chunk::get_chunk_direction(const glm::ivec3& localPos, const int chunkVoxelWidth)
 {
-    const auto x = localPos.x >= CHUNK_SIZE ? 1 : (localPos.x < 0 ? -1 : 0);
-    const auto z = localPos.z >= CHUNK_SIZE ? 1 : (localPos.z < 0 ? -1 : 0);
+    const auto x = localPos.x >= chunkVoxelWidth ? 1 : (localPos.x < 0 ? -1 : 0);
+    const auto z = localPos.z >= chunkVoxelWidth ? 1 : (localPos.z < 0 ? -1 : 0);
 
     if (x == 0 && z == 1) {
         return NORTH;

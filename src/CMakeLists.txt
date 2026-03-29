@@ -122,8 +122,12 @@ add_executable(vulkan_guide
     config/config_service.cpp
     config/game_settings_config_repository.h
     config/game_settings_config_repository.cpp
+    config/world_geometry_config_repository.h
+    config/world_geometry_config_repository.cpp
     config/world_gen_config_repository.h
     config/world_gen_config_repository.cpp
+    world/world_geometry.h
+    world/world_geometry.cpp
     render/scene_renderer.h
     render/scene_renderer.cpp
         render/render_primitives.h

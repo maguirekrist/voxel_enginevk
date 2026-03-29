@@ -31,7 +31,9 @@ namespace
         const TerrainShapeSettings& shapeSettings,
         const std::vector<SplinePoint>& erosionSplines,
         const std::vector<SplinePoint>& peakSplines,
-        const std::vector<SplinePoint>& continentalSplines)
+        const std::vector<SplinePoint>& continentalSplines,
+        const int chunkVoxelHeight,
+        const float blockWorldSize)
     {
         const float continentalHeight = terrain_generation::sample_spline_height(continentalSplines, noise.continentalness);
         const float peaksHeight = terrain_generation::sample_spline_height(peakSplines, noise.peaksValleys);
@@ -43,7 +45,7 @@ namespace
 
         if (totalStrength <= std::numeric_limits<float>::epsilon())
         {
-            return static_cast<float>(shapeSettings.seaLevel);
+            return static_cast<float>(shapeSettings.seaLevel) / blockWorldSize;
         }
 
         const float weightedHeight =
@@ -52,17 +54,17 @@ namespace
             (erosionHeight * shapeSettings.erosion.strength);
 
         return std::clamp(
-            weightedHeight / totalStrength,
+            (weightedHeight / totalStrength) / blockWorldSize,
             1.0f,
-            static_cast<float>(CHUNK_HEIGHT - 8));
+            static_cast<float>(chunkVoxelHeight - 8));
     }
 
-    [[nodiscard]] int clamp_surface_height(const float height)
+    [[nodiscard]] int clamp_surface_height(const float height, const int chunkVoxelHeight)
     {
         return std::clamp(
             static_cast<int>(std::round(height)),
             1,
-            static_cast<int>(CHUNK_HEIGHT - 8));
+            chunkVoxelHeight - 8);
     }
 }
 
@@ -108,9 +110,10 @@ void terrain_generation::fill_region_scaffold(
     const FastNoise::SmartNode<>& continentalNoise,
     const TerrainGeneratorSettings& settings,
     const glm::ivec2& chunkOrigin,
+    const float blockWorldSize,
     WorldRegionScaffold2D& scaffold)
 {
-    const int size = static_cast<int>(CHUNK_SIZE);
+    const int size = scaffold.chunkVoxelWidth;
     const int originX = chunkOrigin.x;
     const int originZ = chunkOrigin.y;
 
@@ -121,7 +124,7 @@ void terrain_generation::fill_region_scaffold(
         originZ,
         size,
         size,
-        settings.shape.continental.frequency,
+        settings.shape.continental.frequency * blockWorldSize,
         settings.seed);
 
     for (int localZ = 0; localZ < size; ++localZ)
@@ -142,9 +145,10 @@ void terrain_generation::fill_column_scaffold(
     const TerrainGeneratorSettings& settings,
     const WorldRegionScaffold2D& regionScaffold,
     const glm::ivec2& chunkOrigin,
+    const float blockWorldSize,
     TerrainColumnScaffold2D& scaffold)
 {
-    const int size = static_cast<int>(CHUNK_SIZE);
+    const int size = scaffold.chunkVoxelWidth;
     const int originX = chunkOrigin.x;
     const int originZ = chunkOrigin.y;
 
@@ -157,7 +161,7 @@ void terrain_generation::fill_column_scaffold(
         originZ,
         size,
         size,
-        settings.shape.erosion.frequency,
+        settings.shape.erosion.frequency * blockWorldSize,
         settings.seed);
     peaksNoise->GenUniformGrid2D(
         peaksMap.data(),
@@ -165,7 +169,7 @@ void terrain_generation::fill_column_scaffold(
         originZ,
         size,
         size,
-        settings.shape.peaks.frequency,
+        settings.shape.peaks.frequency * blockWorldSize,
         settings.seed + 101);
     weirdnessNoise->GenUniformGrid2D(
         weirdnessMap.data(),
@@ -173,7 +177,7 @@ void terrain_generation::fill_column_scaffold(
         originZ,
         size,
         size,
-        settings.shape.weirdness.frequency,
+        settings.shape.weirdness.frequency * blockWorldSize,
         settings.seed + 211);
 
     for (int localZ = 0; localZ < size; ++localZ)
@@ -196,7 +200,10 @@ void terrain_generation::fill_column_scaffold(
                 settings.shape,
                 settings.erosionSplines,
                 settings.peakSplines,
-                settings.continentalSplines));
+                settings.continentalSplines,
+                scaffold.chunkVoxelHeight,
+                blockWorldSize),
+                scaffold.chunkVoxelHeight);
 
             column.surfaceHeight = shapedHeight;
             column.stoneHeight = shapedHeight;
@@ -213,38 +220,44 @@ void terrain_generation::fill_density_volume(
     const FastNoise::SmartNode<>& densityNoise,
     const TerrainGeneratorSettings& settings,
     const glm::ivec2& chunkOrigin,
+    const float blockWorldSize,
     TerrainVolumeBuffer& volumeBuffer)
 {
     volumeBuffer.chunkOrigin = chunkOrigin;
-    std::vector<float> densitySamples(static_cast<size_t>(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE));
+    std::vector<float> densitySamples(static_cast<size_t>(
+        volumeBuffer.chunkVoxelWidth *
+        volumeBuffer.chunkVoxelHeight *
+        volumeBuffer.chunkVoxelWidth));
     densityNoise->GenUniformGrid3D(
         densitySamples.data(),
         chunkOrigin.x,
         0,
         chunkOrigin.y,
-        static_cast<int>(CHUNK_SIZE),
-        static_cast<int>(CHUNK_HEIGHT),
-        static_cast<int>(CHUNK_SIZE),
-        settings.density.frequency,
+        volumeBuffer.chunkVoxelWidth,
+        volumeBuffer.chunkVoxelHeight,
+        volumeBuffer.chunkVoxelWidth,
+        settings.density.frequency * blockWorldSize,
         settings.seed + 907);
 
-    for (int localZ = 0; localZ < static_cast<int>(CHUNK_SIZE); ++localZ)
+    for (int localZ = 0; localZ < volumeBuffer.chunkVoxelWidth; ++localZ)
     {
-        for (int localX = 0; localX < static_cast<int>(CHUNK_SIZE); ++localX)
+        for (int localX = 0; localX < volumeBuffer.chunkVoxelWidth; ++localX)
         {
             const TerrainColumnSample& column = columnScaffold.at(localX, localZ);
             const float normalizedWeirdness = clamp01(
                 ((column.noise.weirdness + 1.0f) * 0.5f) * settings.shape.weirdness.strength);
-            const float bandHalfSpan = normalizedWeirdness * static_cast<float>(settings.density.maxBandHalfSpanBlocks);
+            const float bandHalfSpan =
+                normalizedWeirdness *
+                (static_cast<float>(settings.density.maxBandHalfSpanBlocks) / blockWorldSize);
             const float surfaceCenter = static_cast<float>(column.surfaceHeight) + 0.5f;
             const float lowerEdge = surfaceCenter - bandHalfSpan;
             const float upperEdge = surfaceCenter + bandHalfSpan;
-            for (int y = 0; y < static_cast<int>(CHUNK_HEIGHT); ++y)
+            for (int y = 0; y < volumeBuffer.chunkVoxelHeight; ++y)
             {
                 TerrainVolumeCell& cell = volumeBuffer.at(localX, y, localZ);
                 const float sampleCenter = static_cast<float>(y) + 0.5f;
                 const size_t densityIndex = static_cast<size_t>(
-                    ((localZ * static_cast<int>(CHUNK_HEIGHT) + y) * static_cast<int>(CHUNK_SIZE)) + localX);
+                    ((localZ * volumeBuffer.chunkVoxelHeight + y) * volumeBuffer.chunkVoxelWidth) + localX);
 
                 if (bandHalfSpan <= std::numeric_limits<float>::epsilon())
                 {
@@ -310,14 +323,14 @@ void terrain_generation::fill_density_volume(
 void terrain_generation::clear_surface_classification(SurfaceClassificationBuffer& surfaceBuffer)
 {
     surfaceBuffer.faces.assign(
-        static_cast<size_t>(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE),
+        static_cast<size_t>(surfaceBuffer.chunkVoxelWidth * surfaceBuffer.chunkVoxelHeight * surfaceBuffer.chunkVoxelWidth),
         std::array<SurfaceClass, 6>{});
 }
 
 void terrain_generation::clear_appearance(AppearanceBuffer& appearanceBuffer)
 {
     appearanceBuffer.voxels.assign(
-        static_cast<size_t>(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE),
+        static_cast<size_t>(appearanceBuffer.chunkVoxelWidth * appearanceBuffer.chunkVoxelHeight * appearanceBuffer.chunkVoxelWidth),
         TerrainAppearanceVoxel{});
 }
 

@@ -1,6 +1,7 @@
 #include "game_settings.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace settings
 {
@@ -87,6 +88,19 @@ namespace settings
         return make_player_runtime(_persistence);
     }
 
+    void SettingsManager::set_chunk_world_width(const float chunkWorldWidth, const bool replayCurrent)
+    {
+        _chunkWorldWidth = std::max(0.001f, chunkWorldWidth);
+        if (replayCurrent)
+        {
+            const ViewDistanceRuntimeSettings runtime = make_view_distance_runtime(_persistence);
+            for (const ViewDistanceHandler& handler : _viewDistanceHandlers)
+            {
+                handler(runtime);
+            }
+        }
+    }
+
     bool SettingsManager::equal_persistence(const GameSettingsPersistence& lhs, const GameSettingsPersistence& rhs) noexcept
     {
         return compare_persistence(lhs, rhs);
@@ -132,13 +146,13 @@ namespace settings
         persistence.player.cameraTargetOffset.y = std::max(0.0f, persistence.player.cameraTargetOffset.y);
     }
 
-    ViewDistanceRuntimeSettings SettingsManager::make_view_distance_runtime(const GameSettingsPersistence& persistence) noexcept
+    ViewDistanceRuntimeSettings SettingsManager::make_view_distance_runtime(const GameSettingsPersistence& persistence) const noexcept
     {
         const int viewDistance = std::max(1, persistence.world.viewDistance);
         return ViewDistanceRuntimeSettings{
             .viewDistance = viewDistance,
             .maximumResidentChunks = maximum_chunks_for_view_distance(viewDistance),
-            .fogRadius = (CHUNK_SIZE * static_cast<float>(viewDistance)) - 60.0f
+            .fogRadius = (_chunkWorldWidth * static_cast<float>(viewDistance)) - 60.0f
         };
     }
 
