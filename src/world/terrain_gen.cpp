@@ -4,6 +4,8 @@
 #include <cmath>
 #include <ranges>
 
+#include <tracy/Tracy.hpp>
+
 #include "game/chunk.h"
 #include "generation/terrain_generation_helpers.h"
 
@@ -184,6 +186,7 @@ TerrainGenerator::TerrainGenerator() :
 
 WorldRegionScaffold2D TerrainGenerator::build_region_scaffold(const int chunkX, const int chunkZ) const
 {
+    ZoneScopedN("TerrainGenerator::BuildRegionScaffold");
     WorldRegionScaffold2D scaffold{
         .chunkOrigin = {chunkX, chunkZ},
         .chunkVoxelWidth = _chunkVoxelWidth,
@@ -197,16 +200,19 @@ WorldRegionScaffold2D TerrainGenerator::build_region_scaffold(const int chunkX, 
 
 const WorldRegionScaffold2D& TerrainGenerator::region_scaffold_for(const int chunkX, const int chunkZ) const
 {
+    ZoneScopedN("TerrainGenerator::RegionScaffoldCache");
     const ChunkCacheKey key{chunkX, chunkZ};
     {
         std::scoped_lock lock(_stateMutex);
         const auto it = _regionCache.find(key);
         if (it != _regionCache.end())
         {
+            ZoneText("hit", 3);
             return it->second;
         }
     }
 
+    ZoneText("miss", 4);
     WorldRegionScaffold2D scaffold = build_region_scaffold(chunkX, chunkZ);
     std::scoped_lock lock(_stateMutex);
     auto [it, inserted] = _regionCache.emplace(key, std::move(scaffold));
@@ -215,6 +221,7 @@ const WorldRegionScaffold2D& TerrainGenerator::region_scaffold_for(const int chu
 
 ChunkTerrainData TerrainGenerator::build_chunk_data(const int chunkX, const int chunkZ) const
 {
+    ZoneScopedN("TerrainGenerator::BuildChunkData");
     const WorldRegionScaffold2D& regionScaffold = region_scaffold_for(chunkX, chunkZ);
 
     ChunkTerrainData chunkData{
@@ -239,16 +246,19 @@ ChunkTerrainData TerrainGenerator::build_chunk_data(const int chunkX, const int 
 
 const ChunkTerrainData& TerrainGenerator::chunk_data_for(const int chunkX, const int chunkZ) const
 {
+    ZoneScopedN("TerrainGenerator::ChunkDataCache");
     const ChunkCacheKey key{chunkX, chunkZ};
     {
         std::scoped_lock lock(_stateMutex);
         const auto it = _columnCache.find(key);
         if (it != _columnCache.end())
         {
+            ZoneText("hit", 3);
             return it->second;
         }
     }
 
+    ZoneText("miss", 4);
     ChunkTerrainData built = build_chunk_data(chunkX, chunkZ);
     std::scoped_lock lock(_stateMutex);
     auto [it, inserted] = _columnCache.emplace(key, std::move(built));
@@ -262,25 +272,35 @@ ChunkTerrainData TerrainGenerator::GenerateChunkData(const int chunkX, const int
 
 WorldGenerationChunkResult TerrainGenerator::GenerateChunkPipeline(const int chunkX, const int chunkZ) const
 {
+    ZoneScopedN("TerrainGenerator::GenerateChunkPipeline");
     WorldGenerationChunkResult result{};
-    result.regionScaffold = region_scaffold_for(chunkX, chunkZ);
-    result.columnScaffold = chunk_data_for(chunkX, chunkZ);
+    {
+        ZoneScopedN("TerrainGenerator::CopyRegionScaffold");
+        result.regionScaffold = region_scaffold_for(chunkX, chunkZ);
+    }
+    {
+        ZoneScopedN("TerrainGenerator::CopyColumnScaffold");
+        result.columnScaffold = chunk_data_for(chunkX, chunkZ);
+    }
     result.featureInstances = TerrainFeatureInstanceSet{
         .chunkOrigin = {chunkX, chunkZ}
     };
-    result.volumeBuffer = TerrainVolumeBuffer{
-        .chunkOrigin = {chunkX, chunkZ},
-        .chunkVoxelWidth = _chunkVoxelWidth,
-        .chunkVoxelHeight = _chunkVoxelHeight,
-        .cells = std::vector<TerrainVolumeCell>(static_cast<size_t>(_chunkVoxelWidth * _chunkVoxelHeight * _chunkVoxelWidth))
-    };
-    terrain_generation::fill_density_volume(
-        result.columnScaffold,
-        _density,
-        _settings,
-        result.volumeBuffer.chunkOrigin,
-        _blockWorldSize,
-        result.volumeBuffer);
+    {
+        ZoneScopedN("TerrainGenerator::BuildDensityVolume");
+        result.volumeBuffer = TerrainVolumeBuffer{
+            .chunkOrigin = {chunkX, chunkZ},
+            .chunkVoxelWidth = _chunkVoxelWidth,
+            .chunkVoxelHeight = _chunkVoxelHeight,
+            .cells = std::vector<TerrainVolumeCell>(static_cast<size_t>(_chunkVoxelWidth * _chunkVoxelHeight * _chunkVoxelWidth))
+        };
+        terrain_generation::fill_density_volume(
+            result.columnScaffold,
+            _density,
+            _settings,
+            result.volumeBuffer.chunkOrigin,
+            _blockWorldSize,
+            result.volumeBuffer);
+    }
 
     result.surfaceClassification = SurfaceClassificationBuffer{
         .chunkOrigin = {chunkX, chunkZ},
@@ -438,6 +458,7 @@ void TerrainGenerator::set_world_geometry(const int chunkVoxelWidth, const int c
 
 void TerrainGenerator::RasterizeChunkTerrain(const WorldGenerationChunkResult& generation, ChunkData& chunkData) const
 {
+    ZoneScopedN("TerrainGenerator::RasterizeChunkTerrain");
     const int seaLevel = _settings.shape.seaLevel;
     for (int x = 0; x < chunkData.voxelWidth; ++x)
     {
@@ -462,6 +483,7 @@ void TerrainGenerator::RasterizeChunkTerrain(const WorldGenerationChunkResult& g
 
 void TerrainGenerator::PopulateBaseTerrainBlocks(const ChunkTerrainData& terrainData, ChunkData& chunkData) const
 {
+    ZoneScopedN("TerrainGenerator::PopulateBaseTerrainBlocks");
     const int seaLevel = _settings.shape.seaLevel;
     for (int x = 0; x < chunkData.voxelWidth; ++x)
     {
@@ -485,11 +507,13 @@ void TerrainGenerator::PopulateBaseTerrainBlocks(const ChunkTerrainData& terrain
 
 void TerrainGenerator::ApplyVoxelTerrainFeatures(const ChunkTerrainData& terrainData, ChunkData& chunkData) const
 {
+    ZoneScopedN("TerrainGenerator::ApplyVoxelTerrainFeatures");
     PopulateBaseTerrainBlocks(terrainData, chunkData);
 }
 
 void TerrainGenerator::RefreshSurfaceMaterials(const ChunkTerrainData&, ChunkData& chunkData) const
 {
+    ZoneScopedN("TerrainGenerator::RefreshSurfaceMaterials");
     for (int x = 0; x < chunkData.voxelWidth; ++x)
     {
         for (int z = 0; z < chunkData.voxelWidth; ++z)

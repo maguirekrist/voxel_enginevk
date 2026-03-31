@@ -4,7 +4,7 @@
     "frequency": 0.004999999888241291,
     "gain": 0.5,
     "lacunarity": 2.0,
-    "maxBandHalfSpanBlocks": 140,
+    "maxBandHalfSpanBlocks": 16,
     "octaves": 4,
     "strength": 1.0,
     "weightedStrength": 0.0

@@ -21,8 +21,15 @@ void ChunkData::generate()
 {
     ZoneScopedN("Generate Chunk Data");
     const TerrainGenerator& terrainGenerator = TerrainGenerator::instance();
-    WorldGenerationChunkResult generation = terrainGenerator.GenerateChunkPipeline(position.x, position.y);
-    terrainGenerator.RasterizeChunkTerrain(generation, *this);
+    WorldGenerationChunkResult generation{};
+    {
+        ZoneScopedN("ChunkData::GenerateChunkPipeline");
+        generation = terrainGenerator.GenerateChunkPipeline(position.x, position.y);
+    }
+    {
+        ZoneScopedN("ChunkData::RasterizeChunkTerrain");
+        terrainGenerator.RasterizeChunkTerrain(generation, *this);
+    }
 
     StructureGenerationContext structureContext{
         .chunkCoord = {coord.x, coord.z},
@@ -32,8 +39,15 @@ void ChunkData::generate()
         .terrainFeatures = &generation.featureInstances,
         .terrainAppearance = &generation.appearanceBuffer
     };
-    const std::vector<StructureBlockEdit> edits = StructureRegistry::instance().generate_overlapping(structureContext);
-    apply_structure_edits(edits);
+    std::vector<StructureBlockEdit> edits{};
+    {
+        ZoneScopedN("ChunkData::GenerateStructures");
+        edits = StructureRegistry::instance().generate_overlapping(structureContext);
+    }
+    {
+        ZoneScopedN("ChunkData::ApplyStructureEdits");
+        apply_structure_edits(edits);
+    }
 
     const DecorationGenerationContext decorationContext{
         .chunkOrigin = position,
@@ -42,19 +56,26 @@ void ChunkData::generate()
         .terrainAppearance = &generation.appearanceBuffer,
         .chunkData = this
     };
-    voxelDecorations = DecorationRegistry::instance().generate_for_chunk(decorationContext);
-    if (!generation.appearanceBuffer.voxels.empty())
     {
-        terrainAppearance = std::make_shared<AppearanceBuffer>(std::move(generation.appearanceBuffer));
+        ZoneScopedN("ChunkData::GenerateDecorations");
+        voxelDecorations = DecorationRegistry::instance().generate_for_chunk(decorationContext);
     }
-    else
     {
-        terrainAppearance.reset();
+        ZoneScopedN("ChunkData::CommitAppearanceBuffer");
+        if (!generation.appearanceBuffer.voxels.empty())
+        {
+            terrainAppearance = std::make_shared<AppearanceBuffer>(std::move(generation.appearanceBuffer));
+        }
+        else
+        {
+            terrainAppearance.reset();
+        }
     }
 }
 
 void ChunkData::apply_structure_edits(const std::span<const StructureBlockEdit> edits)
 {
+    ZoneScopedN("ChunkData::ApplyStructureEditsImpl");
     for (const StructureBlockEdit& edit : edits)
     {
         if (!contains_world_position(edit.worldPosition))

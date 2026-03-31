@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include <glm/ext/quaternion_trigonometric.hpp>
+#include <tracy/Tracy.hpp>
 
 #include "chunk.h"
 #include "random.h"
@@ -126,6 +127,7 @@ DecorationRegistry& DecorationRegistry::instance()
 
 std::vector<VoxelDecorationPlacement> DecorationRegistry::generate_for_chunk(const DecorationGenerationContext& context) const
 {
+    ZoneScopedN("DecorationRegistry::GenerateForChunk");
     std::vector<VoxelDecorationPlacement> placements{};
     for (const auto& strategy : _placementStrategies)
     {
@@ -134,7 +136,12 @@ std::vector<VoxelDecorationPlacement> DecorationRegistry::generate_for_chunk(con
             continue;
         }
 
-        strategy->collect_placements(context, placements);
+        {
+            ZoneScopedN("DecorationRegistry::CollectPlacements");
+            const std::string_view strategyName = strategy->name();
+            ZoneText(strategyName.data(), static_cast<uint32_t>(strategyName.size()));
+            strategy->collect_placements(context, placements);
+        }
     }
 
     return placements;
