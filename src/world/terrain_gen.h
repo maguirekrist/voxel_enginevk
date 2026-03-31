@@ -143,6 +143,7 @@ struct TerrainDensitySettings
     float weightedStrength{0.0f};
     float strength{1.0f};
     int maxBandHalfSpanBlocks{16};
+    float sampleCellSizeBlocks{1.0f};
 };
 
 struct TerrainGeneratorSettings

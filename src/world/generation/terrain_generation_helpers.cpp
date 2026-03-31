@@ -40,6 +40,69 @@ namespace
         return static_cast<size_t>(((z * ySize) + y) * xSize + x);
     }
 
+    [[nodiscard]] int floor_divide(const int value, const int divisor)
+    {
+        int quotient = value / divisor;
+        const int remainder = value % divisor;
+        if (remainder != 0 && ((remainder < 0) != (divisor < 0)))
+        {
+            --quotient;
+        }
+
+        return quotient;
+    }
+
+    [[nodiscard]] int ceil_divide(const int value, const int divisor)
+    {
+        int quotient = value / divisor;
+        const int remainder = value % divisor;
+        if (remainder != 0 && ((remainder < 0) == (divisor < 0)))
+        {
+            ++quotient;
+        }
+
+        return quotient;
+    }
+
+    [[nodiscard]] int world_units_to_voxel_stride(const float worldUnits, const float blockWorldSize)
+    {
+        return std::max(1, static_cast<int>(std::lround(worldUnits / blockWorldSize)));
+    }
+
+    [[nodiscard]] float sample_trilinear_lattice(
+        const std::vector<float>& values,
+        const int sizeX,
+        const int sizeY,
+        const int sizeZ,
+        const int x0,
+        const int y0,
+        const int z0,
+        const float tx,
+        const float ty,
+        const float tz)
+    {
+        const int x1 = std::min(x0 + 1, sizeX - 1);
+        const int y1 = std::min(y0 + 1, sizeY - 1);
+        const int z1 = std::min(z0 + 1, sizeZ - 1);
+
+        const float c000 = values[grid3d_index(sizeX, sizeY, x0, y0, z0)];
+        const float c100 = values[grid3d_index(sizeX, sizeY, x1, y0, z0)];
+        const float c010 = values[grid3d_index(sizeX, sizeY, x0, y1, z0)];
+        const float c110 = values[grid3d_index(sizeX, sizeY, x1, y1, z0)];
+        const float c001 = values[grid3d_index(sizeX, sizeY, x0, y0, z1)];
+        const float c101 = values[grid3d_index(sizeX, sizeY, x1, y0, z1)];
+        const float c011 = values[grid3d_index(sizeX, sizeY, x0, y1, z1)];
+        const float c111 = values[grid3d_index(sizeX, sizeY, x1, y1, z1)];
+
+        const float c00 = lerp(c000, c100, tx);
+        const float c10 = lerp(c010, c110, tx);
+        const float c01 = lerp(c001, c101, tx);
+        const float c11 = lerp(c011, c111, tx);
+        const float c0 = lerp(c00, c10, ty);
+        const float c1 = lerp(c01, c11, ty);
+        return lerp(c0, c1, tz);
+    }
+
     [[nodiscard]] float compute_surface_height(
         const TerrainNoiseSample& noise,
         const TerrainShapeSettings& shapeSettings,
@@ -244,6 +307,7 @@ void terrain_generation::fill_density_volume(
     const int chunkVoxelWidth = volumeBuffer.chunkVoxelWidth;
     const int chunkVoxelHeight = volumeBuffer.chunkVoxelHeight;
     const float densityFrequency = settings.density.frequency * blockWorldSize;
+    const int densitySampleStride = world_units_to_voxel_stride(settings.density.sampleCellSizeBlocks, blockWorldSize);
     const bool densityNoiseEnabled =
         settings.density.strength > std::numeric_limits<float>::epsilon() &&
         densityFrequency > std::numeric_limits<float>::epsilon();
@@ -296,22 +360,39 @@ void terrain_generation::fill_density_volume(
     }
 
     std::vector<float> densitySamples{};
+    int latticeStartX = chunkOrigin.x;
+    int latticeStartY = minNoisyStartY;
+    int latticeStartZ = chunkOrigin.y;
+    int latticeSizeX = 0;
+    int latticeSizeY = 0;
+    int latticeSizeZ = 0;
     if (densityNoiseEnabled && maxNoisyEndY >= minNoisyStartY)
     {
         {
             ZoneScopedN("terrain_generation::SampleDensityNoiseBatch");
-            ZoneText("uniform_grid", 12);
-            const int noisyHeight = maxNoisyEndY - minNoisyStartY + 1;
-            densitySamples.resize(static_cast<size_t>(chunkVoxelWidth * noisyHeight * chunkVoxelWidth));
+            ZoneText("coarse_trilinear", 16);
+            const int chunkWorldMaxX = chunkOrigin.x + chunkVoxelWidth - 1;
+            const int chunkWorldMaxZ = chunkOrigin.y + chunkVoxelWidth - 1;
+            latticeStartX = floor_divide(chunkOrigin.x, densitySampleStride) * densitySampleStride;
+            latticeStartY = floor_divide(minNoisyStartY, densitySampleStride) * densitySampleStride;
+            latticeStartZ = floor_divide(chunkOrigin.y, densitySampleStride) * densitySampleStride;
+            const int latticeEndX = ceil_divide(chunkWorldMaxX, densitySampleStride) * densitySampleStride;
+            const int latticeEndY = ceil_divide(maxNoisyEndY, densitySampleStride) * densitySampleStride;
+            const int latticeEndZ = ceil_divide(chunkWorldMaxZ, densitySampleStride) * densitySampleStride;
+
+            latticeSizeX = ((latticeEndX - latticeStartX) / densitySampleStride) + 1;
+            latticeSizeY = ((latticeEndY - latticeStartY) / densitySampleStride) + 1;
+            latticeSizeZ = ((latticeEndZ - latticeStartZ) / densitySampleStride) + 1;
+            densitySamples.resize(static_cast<size_t>(latticeSizeX * latticeSizeY * latticeSizeZ));
             densityNoise->GenUniformGrid3D(
                 densitySamples.data(),
-                chunkOrigin.x,
-                minNoisyStartY,
-                chunkOrigin.y,
-                chunkVoxelWidth,
-                noisyHeight,
-                chunkVoxelWidth,
-                densityFrequency,
+                latticeStartX / densitySampleStride,
+                latticeStartY / densitySampleStride,
+                latticeStartZ / densitySampleStride,
+                latticeSizeX,
+                latticeSizeY,
+                latticeSizeZ,
+                densityFrequency * static_cast<float>(densitySampleStride),
                 settings.seed + 907);
         }
     }
@@ -320,10 +401,22 @@ void terrain_generation::fill_density_volume(
         ZoneScopedN("terrain_generation::WriteDensityCells");
         for (int localZ = 0; localZ < chunkVoxelWidth; ++localZ)
         {
+            const int worldZ = chunkOrigin.y + localZ;
+            const int latticeRelZ = worldZ - latticeStartZ;
+            const int latticeZ0 = latticeSizeZ > 0 ? latticeRelZ / densitySampleStride : 0;
+            const float tz = latticeSizeZ > 0
+                ? static_cast<float>(latticeRelZ % densitySampleStride) / static_cast<float>(densitySampleStride)
+                : 0.0f;
             for (int localX = 0; localX < chunkVoxelWidth; ++localX)
             {
                 const TerrainColumnSample& column = columnScaffold.at(localX, localZ);
                 const DensityBandRange& band = columnBands[grid2d_index(chunkVoxelWidth, localX, localZ)];
+                const int worldX = chunkOrigin.x + localX;
+                const int latticeRelX = worldX - latticeStartX;
+                const int latticeX0 = latticeSizeX > 0 ? latticeRelX / densitySampleStride : 0;
+                const float tx = latticeSizeX > 0
+                    ? static_cast<float>(latticeRelX % densitySampleStride) / static_cast<float>(densitySampleStride)
+                    : 0.0f;
 
                 auto set_solid_cell = [&](TerrainVolumeCell& cell, const int y, const bool nearSurface)
                 {
@@ -377,12 +470,20 @@ void terrain_generation::fill_density_volume(
                     float densitySample = 0.0f;
                     if (densityNoiseEnabled)
                     {
-                        densitySample = densitySamples[grid3d_index(
-                            chunkVoxelWidth,
-                            maxNoisyEndY - minNoisyStartY + 1,
-                            localX,
-                            y - minNoisyStartY,
-                            localZ)];
+                        const int latticeRelY = y - latticeStartY;
+                        const int latticeY0 = latticeRelY / densitySampleStride;
+                        const float ty = static_cast<float>(latticeRelY % densitySampleStride) / static_cast<float>(densitySampleStride);
+                        densitySample = sample_trilinear_lattice(
+                            densitySamples,
+                            latticeSizeX,
+                            latticeSizeY,
+                            latticeSizeZ,
+                            latticeX0,
+                            latticeY0,
+                            latticeZ0,
+                            tx,
+                            ty,
+                            tz);
                     }
                     const float densityValue =
                         surfaceAnchor +

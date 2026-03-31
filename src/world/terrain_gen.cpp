@@ -30,6 +30,8 @@ namespace
     constexpr float MinTerraceSmoothness = 0.0f;
     constexpr float MaxTerraceSmoothness = 1.0f;
     constexpr int MinDensityBandHalfSpanBlocks = 0;
+    constexpr float MinDensitySampleCellBlocks = 1.0f;
+    constexpr float MaxDensitySampleCellBlocks = 64.0f;
 
     [[nodiscard]] FastNoise::SmartNode<> build_noise_source(const TerrainNoiseBasis basis)
     {
@@ -129,6 +131,10 @@ namespace
             settings.maxBandHalfSpanBlocks,
             MinDensityBandHalfSpanBlocks,
             std::max(MinDensityBandHalfSpanBlocks, maxBandHalfSpanBlocks));
+        settings.sampleCellSizeBlocks = std::clamp(
+            settings.sampleCellSizeBlocks,
+            MinDensitySampleCellBlocks,
+            MaxDensitySampleCellBlocks);
     }
 
     constexpr std::array<SplinePoint, 4> DefaultErosionSplines{

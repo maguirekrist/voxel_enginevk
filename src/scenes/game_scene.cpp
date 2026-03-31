@@ -77,7 +77,8 @@ namespace
             lhs.gain == rhs.gain &&
             lhs.weightedStrength == rhs.weightedStrength &&
             lhs.strength == rhs.strength &&
-            lhs.maxBandHalfSpanBlocks == rhs.maxBandHalfSpanBlocks;
+            lhs.maxBandHalfSpanBlocks == rhs.maxBandHalfSpanBlocks &&
+            lhs.sampleCellSizeBlocks == rhs.sampleCellSizeBlocks;
     }
 
     bool equal_world_gen_settings(const TerrainGeneratorSettings& lhs, const TerrainGeneratorSettings& rhs)
@@ -152,6 +153,7 @@ namespace
         ImGui::SliderFloat("Weighted Strength", &settings.weightedStrength, 0.0f, 1.0f, "%.2f");
         ImGui::SliderFloat("Density Strength", &settings.strength, 0.0f, 1.0f, "%.2f");
         ImGui::SliderInt("Max Band Half Span", &settings.maxBandHalfSpanBlocks, 0, maxBandHalfSpan, "%d");
+        ImGui::SliderFloat("Sample Cell Size", &settings.sampleCellSizeBlocks, 1.0f, 8.0f, "%.1f");
         ImGui::PopID();
     }
 
@@ -341,88 +343,6 @@ namespace
         ImGui::PopID();
     }
 
-    void draw_noise_preview(const char* label, const ChunkCoord centerChunk, const int viewDistance, const int layer)
-    {
-        const float availableWidth = ImGui::GetContentRegionAvail().x;
-        TerrainGenerator& terrainGenerator = TerrainGenerator::instance();
-        const int chunkVoxelWidth = terrainGenerator.chunk_voxel_width();
-        const int chunkVoxelHeight = terrainGenerator.chunk_voxel_height();
-        const int chunkSpan = (viewDistance * 2) + 1;
-        const int worldSpan = chunkSpan * chunkVoxelWidth;
-        const float previewSize = std::max(192.0f, std::min(availableWidth, 420.0f));
-        const float cellSize = previewSize / static_cast<float>(worldSpan);
-        const ImVec2 start = ImGui::GetCursorScreenPos();
-        const ImVec2 end = ImVec2(start.x + previewSize, start.y + previewSize);
-        ImDrawList* const drawList = ImGui::GetWindowDrawList();
-
-        drawList->AddRectFilled(start, end, IM_COL32(18, 20, 24, 255), 6.0f);
-        for (int chunkOffsetZ = -viewDistance; chunkOffsetZ <= viewDistance; ++chunkOffsetZ)
-        {
-            for (int chunkOffsetX = -viewDistance; chunkOffsetX <= viewDistance; ++chunkOffsetX)
-            {
-                const ChunkCoord chunkCoord{ centerChunk.x + chunkOffsetX, centerChunk.z + chunkOffsetZ };
-                const ChunkTerrainData chunkData = terrainGenerator.GenerateChunkData(
-                    chunkCoord.x * chunkVoxelWidth,
-                    chunkCoord.z * chunkVoxelWidth);
-
-                for (int localZ = 0; localZ < chunkVoxelWidth; ++localZ)
-                {
-                    for (int localX = 0; localX < chunkVoxelWidth; ++localX)
-                    {
-                        const int worldX = ((chunkOffsetX + viewDistance) * chunkVoxelWidth) + localX;
-                        const int worldZ = ((chunkOffsetZ + viewDistance) * chunkVoxelWidth) + localZ;
-                        const TerrainColumnSample& column = chunkData.at(localX, localZ);
-                        const ImVec2 min(start.x + (static_cast<float>(worldX) * cellSize), start.y + (static_cast<float>(worldZ) * cellSize));
-                        const ImVec2 max(min.x + cellSize + 1.0f, min.y + cellSize + 1.0f);
-                        drawList->AddRectFilled(min, max, noise_preview_color(column, layer, chunkVoxelHeight));
-                    }
-                }
-
-                const float chunkMinX = start.x + static_cast<float>((chunkOffsetX + viewDistance) * chunkVoxelWidth) * cellSize;
-                const float chunkMinY = start.y + static_cast<float>((chunkOffsetZ + viewDistance) * chunkVoxelWidth) * cellSize;
-                const float chunkMaxX = chunkMinX + (static_cast<float>(chunkVoxelWidth) * cellSize);
-                const float chunkMaxY = chunkMinY + (static_cast<float>(chunkVoxelWidth) * cellSize);
-                drawList->AddRect(
-                    ImVec2(chunkMinX, chunkMinY),
-                    ImVec2(chunkMaxX, chunkMaxY),
-                    chunkCoord == centerChunk ? IM_COL32(255, 245, 170, 200) : IM_COL32(255, 255, 255, 36),
-                    0.0f,
-                    0,
-                    chunkCoord == centerChunk ? 2.0f : 1.0f);
-            }
-        }
-
-        ImGui::InvisibleButton(label, ImVec2(previewSize, previewSize));
-        if (ImGui::IsItemHovered())
-        {
-            const ImVec2 mouse = ImGui::GetIO().MousePos;
-            const int previewX = std::clamp(static_cast<int>((mouse.x - start.x) / cellSize), 0, worldSpan - 1);
-            const int previewZ = std::clamp(static_cast<int>((mouse.y - start.y) / cellSize), 0, worldSpan - 1);
-            const int chunkOffsetX = (previewX / chunkVoxelWidth) - viewDistance;
-            const int chunkOffsetZ = (previewZ / chunkVoxelWidth) - viewDistance;
-            const int localX = previewX % chunkVoxelWidth;
-            const int localZ = previewZ % chunkVoxelWidth;
-            const ChunkCoord hoveredChunk{ centerChunk.x + chunkOffsetX, centerChunk.z + chunkOffsetZ };
-            const ChunkTerrainData chunkData = terrainGenerator.GenerateChunkData(
-                hoveredChunk.x * chunkVoxelWidth,
-                hoveredChunk.z * chunkVoxelWidth);
-            const TerrainColumnSample& column = chunkData.at(localX, localZ);
-            const int worldX = hoveredChunk.x * chunkVoxelWidth + localX;
-            const int worldZ = hoveredChunk.z * chunkVoxelWidth + localZ;
-
-            ImGui::BeginTooltip();
-            ImGui::Text("Chunk: %d, %d", hoveredChunk.x, hoveredChunk.z);
-            ImGui::Text("World: %d, %d", worldX, worldZ);
-            ImGui::Text("Local: %d, %d", localX, localZ);
-            ImGui::Text("Height: %d", column.surfaceHeight);
-            ImGui::Text("Cont: %.2f", column.noise.continentalness);
-            ImGui::Text("Erosion: %.2f", column.noise.erosion);
-            ImGui::Text("Peaks: %.2f", column.noise.peaksValleys);
-            ImGui::Text("Weirdness: %.2f", column.noise.weirdness);
-            ImGui::Text("Biome: %s", biome_label(column.biome));
-            ImGui::EndTooltip();
-        }
-    }
 }
 
 
@@ -1245,6 +1165,7 @@ void GameScene::draw_debug_map()
 
         if (ImGui::BeginTabItem("World Gen"))
         {
+            ZoneScopedN("GameScene::DrawWorldGenTab");
             sync_world_gen_draft();
             TerrainGenerator& terrainGenerator = TerrainGenerator::instance();
             const TerrainGeneratorSettings appliedSettings = terrainGenerator.settings();
@@ -1254,35 +1175,43 @@ void GameScene::draw_debug_map()
 
             ImGui::Text("Stage terrain changes here. Nothing regenerates until you press the button.");
             ImGui::InputScalar("Seed", ImGuiDataType_U32, &_worldGenDraft.seed);
-            ImGui::SeparatorText("Shape");
-            ImGui::SliderInt("Sea Level", &_worldGenDraft.shape.seaLevel, 0, maxWorldHeightInt);
-            draw_noise_layer_editor("ContinentalNoise", "Continental Noise", _worldGenDraft.shape.continental);
-            draw_noise_layer_editor("ErosionNoise", "Erosion Noise", _worldGenDraft.shape.erosion);
-            draw_noise_layer_editor("PeaksNoise", "Peaks / Valleys Noise", _worldGenDraft.shape.peaks);
-            draw_noise_layer_editor("WeirdnessNoise", "Weirdness Noise", _worldGenDraft.shape.weirdness, "Band Strength");
-            draw_density_editor("DensityNoise", "3D Density", _worldGenDraft.density, maxWorldHeightInt);
-            ImGui::TextUnformatted("Biome-driven terrain materials are disabled for now. Terrain rasterizes as stone while decorations and biome enums stay in place for later work.");
+            if (ImGui::CollapsingHeader("Shape And Density", ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                ImGui::SliderInt("Sea Level", &_worldGenDraft.shape.seaLevel, 0, maxWorldHeightInt);
+                draw_noise_layer_editor("ContinentalNoise", "Continental Noise", _worldGenDraft.shape.continental);
+                draw_noise_layer_editor("ErosionNoise", "Erosion Noise", _worldGenDraft.shape.erosion);
+                draw_noise_layer_editor("PeaksNoise", "Peaks / Valleys Noise", _worldGenDraft.shape.peaks);
+                draw_noise_layer_editor("WeirdnessNoise", "Weirdness Noise", _worldGenDraft.shape.weirdness, "Band Strength");
+                draw_density_editor("DensityNoise", "3D Density", _worldGenDraft.density, maxWorldHeightInt);
+                ImGui::TextUnformatted("Biome-driven terrain materials are disabled for now. Terrain rasterizes as stone while decorations and biome enums stay in place for later work.");
+            }
 
-            draw_spline_editor("ErosionSplineTable", "Erosion Spline", _worldGenDraft.erosionSplines, maxWorldHeight);
-            draw_spline_editor("PeakSplineTable", "Peak Spline", _worldGenDraft.peakSplines, maxWorldHeight);
-            draw_spline_editor("ContinentalSplineTable", "Continentalness Spline", _worldGenDraft.continentalSplines, maxWorldHeight);
+            if (ImGui::CollapsingHeader("Spline Tables"))
+            {
+                draw_spline_editor("ErosionSplineTable", "Erosion Spline", _worldGenDraft.erosionSplines, maxWorldHeight);
+                draw_spline_editor("PeakSplineTable", "Peak Spline", _worldGenDraft.peakSplines, maxWorldHeight);
+                draw_spline_editor("ContinentalSplineTable", "Continentalness Spline", _worldGenDraft.continentalSplines, maxWorldHeight);
+            }
 
-            ImGui::SeparatorText("Current Area Preview");
-            const char* layerLabels[] = {
-                "Height",
-                "Continentalness",
-                "Erosion",
-                "Peaks/Valleys",
-                "Weirdness",
-                "Biome",
-            };
-            ImGui::Combo("Preview Layer", &_worldGenPreviewLayer, layerLabels, IM_ARRAYSIZE(layerLabels));
+            if (ImGui::CollapsingHeader("Current Area Preview", ImGuiTreeNodeFlags_DefaultOpen))
+            {
+                const char* layerLabels[] = {
+                    "Height",
+                    "Continentalness",
+                    "Erosion",
+                    "Peaks/Valleys",
+                    "Weirdness",
+                    "Biome",
+                };
+                ImGui::Combo("Preview Layer", &_worldGenPreviewLayer, layerLabels, IM_ARRAYSIZE(layerLabels));
+                ImGui::SliderInt("Preview Resolution", &_worldGenPreviewMaxResolution, 32, 96);
 
-            const ChunkCoord centerChunk = _game.snapshot().currentChunk.value_or(World::get_chunk_coordinates(_game.snapshot().player.position, _game.world_geometry()));
-            const int previewViewDistance = _settings.persistence().world.viewDistance;
-            ImGui::Text("Preview Center Chunk: %d, %d", centerChunk.x, centerChunk.z);
-            ImGui::Text("Preview Area: %dx%d chunks", (previewViewDistance * 2) + 1, (previewViewDistance * 2) + 1);
-            draw_noise_preview("WorldGenPreview", centerChunk, previewViewDistance, _worldGenPreviewLayer);
+                const ChunkCoord centerChunk = _game.snapshot().currentChunk.value_or(World::get_chunk_coordinates(_game.snapshot().player.position, _game.world_geometry()));
+                const int previewViewDistance = _settings.persistence().world.viewDistance;
+                ImGui::Text("Preview Center Chunk: %d, %d", centerChunk.x, centerChunk.z);
+                ImGui::Text("Preview Area: %dx%d chunks", (previewViewDistance * 2) + 1, (previewViewDistance * 2) + 1);
+                draw_world_gen_preview("WorldGenPreview", centerChunk, previewViewDistance, _worldGenPreviewLayer);
+            }
 
             if (!draftDirty)
             {
@@ -1889,4 +1818,165 @@ void GameScene::sync_world_gen_draft()
 
     _worldGenDraft = TerrainGenerator::instance().settings();
     _worldGenDraftInitialized = true;
+}
+
+void GameScene::invalidate_world_gen_preview_cache() noexcept
+{
+    _worldGenPreviewCache = WorldGenPreviewCache{};
+}
+
+void GameScene::rebuild_world_gen_preview_cache(
+    const ChunkCoord centerChunk,
+    const int viewDistance,
+    const int layer,
+    const int previewResolution)
+{
+    ZoneScopedN("GameScene::RebuildWorldGenPreviewCache");
+    TerrainGenerator& terrainGenerator = TerrainGenerator::instance();
+    const TerrainGeneratorSettings appliedSettings = terrainGenerator.settings();
+    const int chunkVoxelWidth = terrainGenerator.chunk_voxel_width();
+    const int chunkVoxelHeight = terrainGenerator.chunk_voxel_height();
+    const int chunkSpan = (viewDistance * 2) + 1;
+    const int worldSpan = chunkSpan * chunkVoxelWidth;
+    const int worldOriginX = (centerChunk.x - viewDistance) * chunkVoxelWidth;
+    const int worldOriginZ = (centerChunk.z - viewDistance) * chunkVoxelWidth;
+
+    _worldGenPreviewCache.valid = true;
+    _worldGenPreviewCache.centerChunk = centerChunk;
+    _worldGenPreviewCache.viewDistance = viewDistance;
+    _worldGenPreviewCache.layer = layer;
+    _worldGenPreviewCache.previewResolution = previewResolution;
+    _worldGenPreviewCache.worldSpan = worldSpan;
+    _worldGenPreviewCache.chunkVoxelWidth = chunkVoxelWidth;
+    _worldGenPreviewCache.chunkVoxelHeight = chunkVoxelHeight;
+    _worldGenPreviewCache.appliedSettings = appliedSettings;
+    _worldGenPreviewCache.colors.resize(static_cast<size_t>(previewResolution * previewResolution));
+
+    for (int previewZ = 0; previewZ < previewResolution; ++previewZ)
+    {
+        const int worldOffsetZ = std::clamp(
+            static_cast<int>((static_cast<float>(previewZ) + 0.5f) * static_cast<float>(worldSpan) / static_cast<float>(previewResolution)),
+            0,
+            worldSpan - 1);
+        const int worldZ = worldOriginZ + worldOffsetZ;
+        for (int previewX = 0; previewX < previewResolution; ++previewX)
+        {
+            const int worldOffsetX = std::clamp(
+                static_cast<int>((static_cast<float>(previewX) + 0.5f) * static_cast<float>(worldSpan) / static_cast<float>(previewResolution)),
+                0,
+                worldSpan - 1);
+            const int worldX = worldOriginX + worldOffsetX;
+            const TerrainColumnSample column = terrainGenerator.SampleColumn(worldX, worldZ);
+            _worldGenPreviewCache.colors[static_cast<size_t>(previewZ * previewResolution + previewX)] =
+                noise_preview_color(column, layer, chunkVoxelHeight);
+        }
+    }
+}
+
+void GameScene::draw_world_gen_preview(const char* label, const ChunkCoord centerChunk, const int viewDistance, const int layer)
+{
+    ZoneScopedN("GameScene::DrawWorldGenPreview");
+    TerrainGenerator& terrainGenerator = TerrainGenerator::instance();
+    const TerrainGeneratorSettings appliedSettings = terrainGenerator.settings();
+    const int chunkVoxelWidth = terrainGenerator.chunk_voxel_width();
+    const int chunkVoxelHeight = terrainGenerator.chunk_voxel_height();
+    const int chunkSpan = (viewDistance * 2) + 1;
+    const int worldSpan = chunkSpan * chunkVoxelWidth;
+    const float availableWidth = ImGui::GetContentRegionAvail().x;
+    const float previewSize = std::max(192.0f, std::min(availableWidth, 420.0f));
+    const int previewResolutionLimit = std::clamp(_worldGenPreviewMaxResolution, 32, 96);
+    const int previewResolution = std::min(
+        worldSpan,
+        std::min(previewResolutionLimit, std::max(32, static_cast<int>(std::floor(previewSize)))));
+
+    if (!_worldGenPreviewCache.valid ||
+        _worldGenPreviewCache.centerChunk != centerChunk ||
+        _worldGenPreviewCache.viewDistance != viewDistance ||
+        _worldGenPreviewCache.layer != layer ||
+        _worldGenPreviewCache.previewResolution != previewResolution ||
+        _worldGenPreviewCache.chunkVoxelWidth != chunkVoxelWidth ||
+        _worldGenPreviewCache.chunkVoxelHeight != chunkVoxelHeight ||
+        !equal_world_gen_settings(_worldGenPreviewCache.appliedSettings, appliedSettings))
+    {
+        rebuild_world_gen_preview_cache(centerChunk, viewDistance, layer, previewResolution);
+    }
+
+    const float cellSize = previewSize / static_cast<float>(previewResolution);
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const ImVec2 end = ImVec2(start.x + previewSize, start.y + previewSize);
+    ImDrawList* const drawList = ImGui::GetWindowDrawList();
+    drawList->AddRectFilled(start, end, IM_COL32(18, 20, 24, 255), 6.0f);
+
+    for (int previewZ = 0; previewZ < previewResolution; ++previewZ)
+    {
+        for (int previewX = 0; previewX < previewResolution; ++previewX)
+        {
+            const ImVec2 min(
+                start.x + (static_cast<float>(previewX) * cellSize),
+                start.y + (static_cast<float>(previewZ) * cellSize));
+            const ImVec2 max(min.x + cellSize + 1.0f, min.y + cellSize + 1.0f);
+            drawList->AddRectFilled(
+                min,
+                max,
+                _worldGenPreviewCache.colors[static_cast<size_t>(previewZ * previewResolution + previewX)]);
+        }
+    }
+
+    const float worldCellSize = previewSize / static_cast<float>(worldSpan);
+    const ImU32 gridColor = IM_COL32(255, 255, 255, 28);
+    for (int boundary = 0; boundary <= chunkSpan; ++boundary)
+    {
+        const float axisOffset = static_cast<float>(boundary * chunkVoxelWidth) * worldCellSize;
+        drawList->AddLine(
+            ImVec2(start.x + axisOffset, start.y),
+            ImVec2(start.x + axisOffset, end.y),
+            gridColor,
+            1.0f);
+        drawList->AddLine(
+            ImVec2(start.x, start.y + axisOffset),
+            ImVec2(end.x, start.y + axisOffset),
+            gridColor,
+            1.0f);
+    }
+
+    const float centerChunkMinX = start.x + static_cast<float>(viewDistance * chunkVoxelWidth) * worldCellSize;
+    const float centerChunkMinY = start.y + static_cast<float>(viewDistance * chunkVoxelWidth) * worldCellSize;
+    const float centerChunkExtent = static_cast<float>(chunkVoxelWidth) * worldCellSize;
+    drawList->AddRect(
+        ImVec2(centerChunkMinX, centerChunkMinY),
+        ImVec2(centerChunkMinX + centerChunkExtent, centerChunkMinY + centerChunkExtent),
+        IM_COL32(255, 245, 170, 200),
+        0.0f,
+        0,
+        2.0f);
+
+    ImGui::InvisibleButton(label, ImVec2(previewSize, previewSize));
+    if (!ImGui::IsItemHovered())
+    {
+        return;
+    }
+
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const int previewX = std::clamp(static_cast<int>((mouse.x - start.x) / worldCellSize), 0, worldSpan - 1);
+    const int previewZ = std::clamp(static_cast<int>((mouse.y - start.y) / worldCellSize), 0, worldSpan - 1);
+    const int chunkOffsetX = (previewX / chunkVoxelWidth) - viewDistance;
+    const int chunkOffsetZ = (previewZ / chunkVoxelWidth) - viewDistance;
+    const int localX = previewX % chunkVoxelWidth;
+    const int localZ = previewZ % chunkVoxelWidth;
+    const ChunkCoord hoveredChunk{ centerChunk.x + chunkOffsetX, centerChunk.z + chunkOffsetZ };
+    const int worldX = hoveredChunk.x * chunkVoxelWidth + localX;
+    const int worldZ = hoveredChunk.z * chunkVoxelWidth + localZ;
+    const TerrainColumnSample column = terrainGenerator.SampleColumn(worldX, worldZ);
+
+    ImGui::BeginTooltip();
+    ImGui::Text("Chunk: %d, %d", hoveredChunk.x, hoveredChunk.z);
+    ImGui::Text("World: %d, %d", worldX, worldZ);
+    ImGui::Text("Local: %d, %d", localX, localZ);
+    ImGui::Text("Height: %d", column.surfaceHeight);
+    ImGui::Text("Cont: %.2f", column.noise.continentalness);
+    ImGui::Text("Erosion: %.2f", column.noise.erosion);
+    ImGui::Text("Peaks: %.2f", column.noise.peaksValleys);
+    ImGui::Text("Weirdness: %.2f", column.noise.weirdness);
+    ImGui::Text("Biome: %s", biome_label(column.biome));
+    ImGui::EndTooltip();
 }

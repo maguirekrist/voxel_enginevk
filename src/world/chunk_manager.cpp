@@ -7,12 +7,43 @@
 #include "tracy/Tracy.hpp"
 #include <algorithm>
 #include <memory>
+#include <thread>
 
 namespace
 {
     constexpr int MaxGenerateJobsPerTick = 8;
     constexpr int MaxLightJobsPerTick = 8;
     constexpr int MaxMeshJobsPerTick = 8;
+
+    struct ChunkWorkerBudget
+    {
+        int workerCount{4};
+        int maxGenerateInFlight{2};
+        int maxLightInFlight{1};
+        int maxMeshInFlight{1};
+    };
+
+    [[nodiscard]] ChunkWorkerBudget default_chunk_worker_budget() noexcept
+    {
+        const unsigned int hardwareThreads = std::thread::hardware_concurrency();
+        if (hardwareThreads == 0)
+        {
+            return ChunkWorkerBudget{};
+        }
+
+        // Leave some headroom for the main/render thread while still scaling on modern CPUs.
+        const unsigned int desiredThreads = hardwareThreads > 2 ? hardwareThreads - 1 : hardwareThreads;
+        const int workerCount = static_cast<int>(std::clamp(desiredThreads, 4u, 8u));
+        const int maxGenerateInFlight = std::max(2, workerCount / 2);
+        const int maxMeshInFlight = std::max(1, workerCount / 4);
+        const int maxLightInFlight = std::max(1, workerCount - maxGenerateInFlight - maxMeshInFlight);
+        return ChunkWorkerBudget{
+            .workerCount = workerCount,
+            .maxGenerateInFlight = maxGenerateInFlight,
+            .maxLightInFlight = maxLightInFlight,
+            .maxMeshInFlight = maxMeshInFlight
+        };
+    }
 
     [[nodiscard]] int chunk_distance_sq(const ChunkCoord a, const ChunkCoord b) noexcept
     {
@@ -22,8 +53,15 @@ namespace
     }
 }
 
-ChunkManager::ChunkManager() : m_chunkCache(nullptr)
+ChunkManager::ChunkManager() :
+    m_chunkCache(nullptr),
+    _threadPool(default_chunk_worker_budget().workerCount)
 {
+    const ChunkWorkerBudget workerBudget = default_chunk_worker_budget();
+    _chunkWorkerCount = workerBudget.workerCount;
+    _maxGenerateJobsInFlight = workerBudget.maxGenerateInFlight;
+    _maxLightJobsInFlight = workerBudget.maxLightInFlight;
+    _maxMeshJobsInFlight = workerBudget.maxMeshInFlight;
 }
 
 ChunkManager::~ChunkManager() = default;
@@ -409,6 +447,7 @@ void ChunkManager::apply_pending_world_edits()
 
 void ChunkManager::run_scheduler()
 {
+    ZoneScopedN("ChunkManager::RunScheduler");
     if (m_chunkCache == nullptr)
     {
         return;
@@ -431,6 +470,21 @@ void ChunkManager::run_scheduler()
     int generateJobsQueued = 0;
     int lightJobsQueued = 0;
     int meshJobsQueued = 0;
+    int generateJobsInFlight = 0;
+    int lightJobsInFlight = 0;
+    int meshJobsInFlight = 0;
+
+    for (const auto& [chunk, runtime] : _runtimeByChunk)
+    {
+        static_cast<void>(chunk);
+        generateJobsInFlight += runtime.record.generationJobInFlight ? 1 : 0;
+        lightJobsInFlight += runtime.record.lightJobInFlight ? 1 : 0;
+        meshJobsInFlight += runtime.record.meshJobInFlight ? 1 : 0;
+    }
+
+    TracyPlot("Chunk Jobs InFlight Generate", static_cast<int64_t>(generateJobsInFlight));
+    TracyPlot("Chunk Jobs InFlight Light", static_cast<int64_t>(lightJobsInFlight));
+    TracyPlot("Chunk Jobs InFlight Mesh", static_cast<int64_t>(meshJobsInFlight));
 
     for (Chunk* const chunk : prioritizedChunks)
     {
@@ -441,7 +495,9 @@ void ChunkManager::run_scheduler()
         }
 
         ChunkRecord& record = runtime->record;
-        if (generateJobsQueued < MaxGenerateJobsPerTick && _scheduler.should_generate(record))
+        if ((generateJobsQueued + generateJobsInFlight) < _maxGenerateJobsInFlight &&
+            generateJobsQueued < MaxGenerateJobsPerTick &&
+            _scheduler.should_generate(record))
         {
             queue_generate(chunk);
             ++generateJobsQueued;
@@ -460,7 +516,9 @@ void ChunkManager::run_scheduler()
             record.lightState = LightState::Stale;
         }
 
-        if (lightJobsQueued < MaxLightJobsPerTick && _scheduler.should_light(record, lightNeighborsReady, lightSignature))
+        if ((lightJobsQueued + lightJobsInFlight) < _maxLightJobsInFlight &&
+            lightJobsQueued < MaxLightJobsPerTick &&
+            _scheduler.should_light(record, lightNeighborsReady, lightSignature))
         {
             queue_light(chunk, lightSignature, neighborhood);
             ++lightJobsQueued;
@@ -478,7 +536,9 @@ void ChunkManager::run_scheduler()
             record.meshState = MeshState::Stale;
         }
 
-        if (meshJobsQueued < MaxMeshJobsPerTick && _scheduler.should_mesh(record, meshNeighborsReady, meshSignature))
+        if ((meshJobsQueued + meshJobsInFlight) < _maxMeshJobsInFlight &&
+            meshJobsQueued < MaxMeshJobsPerTick &&
+            _scheduler.should_mesh(record, meshNeighborsReady, meshSignature))
         {
             queue_mesh(chunk, meshSignature, neighborhood);
             ++meshJobsQueued;

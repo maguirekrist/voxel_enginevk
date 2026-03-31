@@ -165,6 +165,10 @@ private:
     bool _initialLoad{true};
     bool _ambientOcclusionEnabled{false};
     int _viewDistance{GameConfig::DEFAULT_VIEW_DISTANCE};
+    int _chunkWorkerCount{4};
+    int _maxGenerateJobsInFlight{2};
+    int _maxLightJobsInFlight{1};
+    int _maxMeshJobsInFlight{1};
     ChunkCoord _lastPlayerChunk = {0, 0};
     WorldGeometry _geometry{};
 
@@ -175,7 +179,7 @@ private:
     moodycamel::BlockingConcurrentQueue<ChunkLightBuildResult> _lightResults;
     moodycamel::BlockingConcurrentQueue<ChunkMeshBuildResult> _meshResults;
 
-    ThreadPool _threadPool{4};
+    ThreadPool _threadPool;
     ChunkScheduler _scheduler{};
     ChunkDirtyTracker _dirtyTracker{};
     WorldEditQueue _worldEditQueue{};

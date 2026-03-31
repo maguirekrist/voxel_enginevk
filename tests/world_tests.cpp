@@ -641,6 +641,7 @@ TEST(WorldGenConfigRepositoryTest, SavesAndLoadsSettingsRoundTrip)
     settings.density.weightedStrength = 0.2f;
     settings.density.strength = 0.9f;
     settings.density.maxBandHalfSpanBlocks = 44;
+    settings.density.sampleCellSizeBlocks = 2.0f;
     settings.peakSplines[1].heightValue = 17.0f;
 
     const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "voxel_enginevk_config_repo_test";
@@ -683,6 +684,7 @@ TEST(WorldGenConfigRepositoryTest, SavesAndLoadsSettingsRoundTrip)
     EXPECT_FLOAT_EQ(loaded.density.weightedStrength, settings.density.weightedStrength);
     EXPECT_FLOAT_EQ(loaded.density.strength, settings.density.strength);
     EXPECT_EQ(loaded.density.maxBandHalfSpanBlocks, settings.density.maxBandHalfSpanBlocks);
+    EXPECT_FLOAT_EQ(loaded.density.sampleCellSizeBlocks, settings.density.sampleCellSizeBlocks);
     ASSERT_GT(loaded.peakSplines.size(), 1);
     EXPECT_FLOAT_EQ(loaded.peakSplines[1].heightValue, settings.peakSplines[1].heightValue);
 }
