@@ -39,7 +39,15 @@ namespace settings
                 lhs.skylightStrength == rhs.skylightStrength &&
                 lhs.shadowStrength == rhs.shadowStrength &&
                 lhs.localLightStrength == rhs.localLightStrength &&
+                lhs.fogDistanceOffset == rhs.fogDistanceOffset &&
+                lhs.fogDistanceRange == rhs.fogDistanceRange &&
+                lhs.fogHeightMin == rhs.fogHeightMin &&
+                lhs.fogHeightMax == rhs.fogHeightMax &&
                 lhs.waterFogStrength == rhs.waterFogStrength &&
+                lhs.waterFogDistanceClear == rhs.waterFogDistanceClear &&
+                lhs.waterFogDistanceDense == rhs.waterFogDistanceDense &&
+                lhs.waterFogFactorClear == rhs.waterFogFactorClear &&
+                lhs.waterFogFactorDense == rhs.waterFogFactorDense &&
                 lhs.cycleDurationSeconds == rhs.cycleDurationSeconds;
         }
 
@@ -138,6 +146,12 @@ namespace settings
         persistence.world.viewDistance = std::max(1, persistence.world.viewDistance);
         persistence.dayNight.timeOfDay = std::clamp(persistence.dayNight.timeOfDay, 0.0f, 1.0f);
         persistence.dayNight.tuning.cycleDurationSeconds = std::max(1.0f, persistence.dayNight.tuning.cycleDurationSeconds);
+        persistence.dayNight.tuning.fogDistanceRange = std::max(1.0f, persistence.dayNight.tuning.fogDistanceRange);
+        persistence.dayNight.tuning.fogHeightMax = std::max(persistence.dayNight.tuning.fogHeightMin + 0.001f, persistence.dayNight.tuning.fogHeightMax);
+        persistence.dayNight.tuning.waterFogDistanceClear = std::max(1.0f, persistence.dayNight.tuning.waterFogDistanceClear);
+        persistence.dayNight.tuning.waterFogDistanceDense = std::max(1.0f, persistence.dayNight.tuning.waterFogDistanceDense);
+        persistence.dayNight.tuning.waterFogFactorClear = std::max(0.0f, persistence.dayNight.tuning.waterFogFactorClear);
+        persistence.dayNight.tuning.waterFogFactorDense = std::max(0.0f, persistence.dayNight.tuning.waterFogFactorDense);
         persistence.player.moveSpeed = std::max(0.0f, persistence.player.moveSpeed);
         persistence.player.airControl = std::clamp(persistence.player.airControl, 0.0f, 1.0f);
         persistence.player.gravity = std::max(0.0f, persistence.player.gravity);
@@ -152,7 +166,9 @@ namespace settings
         return ViewDistanceRuntimeSettings{
             .viewDistance = viewDistance,
             .maximumResidentChunks = maximum_chunks_for_view_distance(viewDistance),
-            .fogRadius = (_chunkWorldWidth * static_cast<float>(viewDistance)) - 60.0f
+            .fogRadius = std::max(
+                0.0f,
+                (_chunkWorldWidth * static_cast<float>(viewDistance)) + persistence.dayNight.tuning.fogDistanceOffset)
         };
     }
 

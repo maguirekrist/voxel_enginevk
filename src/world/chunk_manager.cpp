@@ -19,8 +19,8 @@ namespace
     {
         int workerCount{4};
         int maxGenerateInFlight{2};
-        int maxLightInFlight{1};
-        int maxMeshInFlight{1};
+        int maxLightInFlight{2};
+        int maxMeshInFlight{2};
     };
 
     [[nodiscard]] ChunkWorkerBudget default_chunk_worker_budget() noexcept
@@ -34,9 +34,12 @@ namespace
         // Leave some headroom for the main/render thread while still scaling on modern CPUs.
         const unsigned int desiredThreads = hardwareThreads > 2 ? hardwareThreads - 1 : hardwareThreads;
         const int workerCount = static_cast<int>(std::clamp(desiredThreads, 4u, 8u));
+        // These are queue-fill targets on a shared pool, not hard reservations.
+        // Keep generation bounded so it doesn't monopolize the queue, but allow
+        // at least 2 light and mesh jobs so the pipeline can visibly overlap.
         const int maxGenerateInFlight = std::max(2, workerCount / 2);
-        const int maxMeshInFlight = std::max(1, workerCount / 4);
-        const int maxLightInFlight = std::max(1, workerCount - maxGenerateInFlight - maxMeshInFlight);
+        const int maxLightInFlight = std::max(2, workerCount / 2);
+        const int maxMeshInFlight = std::max(2, workerCount / 2);
         return ChunkWorkerBudget{
             .workerCount = workerCount,
             .maxGenerateInFlight = maxGenerateInFlight,

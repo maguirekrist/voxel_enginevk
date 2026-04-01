@@ -103,6 +103,9 @@ private:
         glm::ivec2 screenSize; // 8 bytes
         float padding2[2];     // 8 bytes of padding to align the next mat4
 
+        glm::vec4 fogParams1;   // x=fogDistanceRange, y=fogHeightMin, z=fogHeightMax
+        glm::vec4 waterFogParams; // x=distanceClear, y=distanceDense, z=factorClear, w=factorDense
+
         glm::mat4 invViewProject; // 64 bytes
     };
 

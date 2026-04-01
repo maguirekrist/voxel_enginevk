@@ -930,7 +930,15 @@ void GameScene::draw_debug_map()
             tuningChanged |= ImGui::SliderFloat("Hemi Strength", &tuning.hemiStrength, 0.0f, 1.0f);
             tuningChanged |= ImGui::SliderFloat("Skylight Strength", &tuning.skylightStrength, 0.0f, 1.5f);
             tuningChanged |= ImGui::SliderFloat("AO Strength", &tuning.aoStrength, 0.0f, 0.5f);
+            tuningChanged |= ImGui::SliderFloat("Fog Distance Offset", &tuning.fogDistanceOffset, -256.0f, 256.0f, "%.1f");
+            tuningChanged |= ImGui::SliderFloat("Fog Distance Range", &tuning.fogDistanceRange, 1.0f, 512.0f, "%.1f");
+            tuningChanged |= ImGui::SliderFloat("Fog Height Min", &tuning.fogHeightMin, -512.0f, 4096.0f, "%.1f");
+            tuningChanged |= ImGui::SliderFloat("Fog Height Max", &tuning.fogHeightMax, 1.0f, 20000.0f, "%.1f");
             tuningChanged |= ImGui::SliderFloat("Water Fog Strength", &tuning.waterFogStrength, 0.0f, 1.0f);
+            tuningChanged |= ImGui::SliderFloat("Water Fog Distance Clear", &tuning.waterFogDistanceClear, 1.0f, 512.0f, "%.1f");
+            tuningChanged |= ImGui::SliderFloat("Water Fog Distance Dense", &tuning.waterFogDistanceDense, 1.0f, 512.0f, "%.1f");
+            tuningChanged |= ImGui::SliderFloat("Water Fog Factor Clear", &tuning.waterFogFactorClear, 0.0f, 4.0f, "%.2f");
+            tuningChanged |= ImGui::SliderFloat("Water Fog Factor Dense", &tuning.waterFogFactorDense, 0.0f, 4.0f, "%.2f");
             tuningChanged |= ImGui::ColorEdit3("Day Sky Zenith", &(tuning.daySkyZenith.x));
             tuningChanged |= ImGui::ColorEdit3("Day Sky Horizon", &(tuning.daySkyHorizon.x));
             tuningChanged |= ImGui::ColorEdit3("Day Ground", &(tuning.dayGround.x));
@@ -1283,13 +1291,23 @@ void GameScene::update_fog_ubo() const
     const glm::vec3& dayFog = tuning.dayFog;
     const glm::vec3& duskFog = tuning.duskFog;
     const glm::vec3& nightFog = tuning.nightFog;
-	fogUBO.fogColor = glm::mix(glm::mix(nightFog, duskFog, std::clamp(1.0f - std::abs(sunHeight), 0.0f, 1.0f)), dayFog, dayFactor);
-	fogUBO.fogEndColor = glm::mix(fogUBO.fogColor * 0.82f, fogUBO.fogColor * 1.12f, dayFactor);
+    fogUBO.fogColor = glm::mix(glm::mix(nightFog, duskFog, std::clamp(1.0f - std::abs(sunHeight), 0.0f, 1.0f)), dayFog, dayFactor);
+    fogUBO.fogEndColor = glm::mix(fogUBO.fogColor * 0.82f, fogUBO.fogColor * 1.12f, dayFactor);
 
-	fogUBO.fogCenter = _game.snapshot().player.position;
-	fogUBO.fogRadius = _settings.view_distance_runtime_settings().fogRadius;
+    fogUBO.fogCenter = _game.snapshot().player.position;
+    fogUBO.fogRadius = _settings.view_distance_runtime_settings().fogRadius;
 	const VkExtent2D windowExtent = _services.current_window_extent();
 	fogUBO.screenSize = glm::ivec2(windowExtent.width, windowExtent.height);
+    fogUBO.fogParams1 = glm::vec4(
+        tuning.fogDistanceRange,
+        tuning.fogHeightMin,
+        tuning.fogHeightMax,
+        0.0f);
+    fogUBO.waterFogParams = glm::vec4(
+        tuning.waterFogDistanceClear,
+        tuning.waterFogDistanceDense,
+        tuning.waterFogFactorClear,
+        tuning.waterFogFactorDense);
 	fogUBO.invViewProject = glm::inverse(_camera->_projection * _camera->_view);
 
 	void* data;

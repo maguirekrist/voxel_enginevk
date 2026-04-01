@@ -38,7 +38,15 @@ namespace settings
         float skylightStrength{1.0f};
         float shadowStrength{1.0f};
         float localLightStrength{1.1f};
+        float fogDistanceOffset{-60.0f};
+        float fogDistanceRange{60.0f};
+        float fogHeightMin{0.0f};
+        float fogHeightMax{15000.0f};
         float waterFogStrength{0.35f};
+        float waterFogDistanceClear{180.0f};
+        float waterFogDistanceDense{28.0f};
+        float waterFogFactorClear{0.4f};
+        float waterFogFactorDense{1.8f};
         float cycleDurationSeconds{180.0f};
     };
 
