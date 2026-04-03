@@ -154,6 +154,7 @@ private:
     void queue_generate(Chunk* chunk);
     void queue_light(Chunk* chunk, uint64_t neighborhoodSignature, const ChunkNeighborhood& neighborhood);
     void queue_mesh(Chunk* chunk, uint64_t neighborhoodSignature, const ChunkNeighborhood& neighborhood);
+    [[nodiscard]] bool try_queue_light_for_chunk(Chunk* chunk);
     [[nodiscard]] ChunkRuntime* runtime_for(const Chunk* chunk);
     [[nodiscard]] const ChunkRuntime* runtime_for(const Chunk* chunk) const;
     [[nodiscard]] std::optional<ChunkNeighborhood> build_light_neighborhood(ChunkCoord coord) const;
@@ -165,10 +166,9 @@ private:
     bool _initialLoad{true};
     bool _ambientOcclusionEnabled{false};
     int _viewDistance{GameConfig::DEFAULT_VIEW_DISTANCE};
-    int _chunkWorkerCount{4};
-    int _maxGenerateJobsInFlight{2};
-    int _maxLightJobsInFlight{1};
-    int _maxMeshJobsInFlight{1};
+    int _generateWorkerCount{1};
+    int _lightWorkerCount{1};
+    int _meshWorkerCount{2};
     ChunkCoord _lastPlayerChunk = {0, 0};
     WorldGeometry _geometry{};
 
@@ -179,7 +179,9 @@ private:
     moodycamel::BlockingConcurrentQueue<ChunkLightBuildResult> _lightResults;
     moodycamel::BlockingConcurrentQueue<ChunkMeshBuildResult> _meshResults;
 
-    ThreadPool _threadPool;
+    ThreadPool _generateThreadPool;
+    ThreadPool _lightThreadPool;
+    ThreadPool _meshThreadPool;
     ChunkScheduler _scheduler{};
     ChunkDirtyTracker _dirtyTracker{};
     WorldEditQueue _worldEditQueue{};

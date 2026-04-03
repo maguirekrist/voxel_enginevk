@@ -11,16 +11,11 @@
 
 namespace
 {
-    constexpr int MaxGenerateJobsPerTick = 8;
-    constexpr int MaxLightJobsPerTick = 8;
-    constexpr int MaxMeshJobsPerTick = 8;
-
     struct ChunkWorkerBudget
     {
-        int workerCount{4};
-        int maxGenerateInFlight{2};
-        int maxLightInFlight{2};
-        int maxMeshInFlight{2};
+        int generateWorkers{1};
+        int lightWorkers{1};
+        int meshWorkers{2};
     };
 
     [[nodiscard]] ChunkWorkerBudget default_chunk_worker_budget() noexcept
@@ -31,20 +26,16 @@ namespace
             return ChunkWorkerBudget{};
         }
 
-        // Leave some headroom for the main/render thread while still scaling on modern CPUs.
+        // Leave some headroom for the main/render thread while splitting work by stage.
         const unsigned int desiredThreads = hardwareThreads > 2 ? hardwareThreads - 1 : hardwareThreads;
-        const int workerCount = static_cast<int>(std::clamp(desiredThreads, 4u, 8u));
-        // These are queue-fill targets on a shared pool, not hard reservations.
-        // Keep generation bounded so it doesn't monopolize the queue, but allow
-        // at least 2 light and mesh jobs so the pipeline can visibly overlap.
-        const int maxGenerateInFlight = std::max(2, workerCount / 2);
-        const int maxLightInFlight = std::max(2, workerCount / 2);
-        const int maxMeshInFlight = std::max(2, workerCount / 2);
+        const int totalWorkers = static_cast<int>(std::clamp(desiredThreads, 4u, 8u));
+        const int meshWorkers = std::max(2, totalWorkers / 3);
+        const int lightWorkers = std::max(1, totalWorkers / 4);
+        const int generateWorkers = std::max(1, totalWorkers - meshWorkers - lightWorkers);
         return ChunkWorkerBudget{
-            .workerCount = workerCount,
-            .maxGenerateInFlight = maxGenerateInFlight,
-            .maxLightInFlight = maxLightInFlight,
-            .maxMeshInFlight = maxMeshInFlight
+            .generateWorkers = generateWorkers,
+            .lightWorkers = lightWorkers,
+            .meshWorkers = meshWorkers
         };
     }
 
@@ -58,13 +49,14 @@ namespace
 
 ChunkManager::ChunkManager() :
     m_chunkCache(nullptr),
-    _threadPool(default_chunk_worker_budget().workerCount)
+    _generateThreadPool(default_chunk_worker_budget().generateWorkers),
+    _lightThreadPool(default_chunk_worker_budget().lightWorkers),
+    _meshThreadPool(default_chunk_worker_budget().meshWorkers)
 {
     const ChunkWorkerBudget workerBudget = default_chunk_worker_budget();
-    _chunkWorkerCount = workerBudget.workerCount;
-    _maxGenerateJobsInFlight = workerBudget.maxGenerateInFlight;
-    _maxLightJobsInFlight = workerBudget.maxLightInFlight;
-    _maxMeshJobsInFlight = workerBudget.maxMeshInFlight;
+    _generateWorkerCount = workerBudget.generateWorkers;
+    _lightWorkerCount = workerBudget.lightWorkers;
+    _meshWorkerCount = workerBudget.meshWorkers;
 }
 
 ChunkManager::~ChunkManager() = default;
@@ -250,7 +242,10 @@ void ChunkManager::set_world_geometry(const WorldGeometrySettings& settings) noe
         _geometry.block_world_size());
 }
 
-void ChunkManager::notify_chunk_uploaded(Chunk* chunk, const uint32_t generationId, const uint64_t neighborhoodSignature)
+void ChunkManager::notify_chunk_uploaded(
+    Chunk* chunk,
+    const uint32_t generationId,
+    const uint64_t neighborhoodSignature)
 {
     if (chunk == nullptr)
     {
@@ -279,6 +274,7 @@ void ChunkManager::notify_chunk_uploaded(Chunk* chunk, const uint32_t generation
 
 void ChunkManager::drain_generate_results()
 {
+    ZoneScopedN("ChunkManager::DrainGenerateResults");
     ChunkGenerateResult result;
     while (_generateResults.try_dequeue(result))
     {
@@ -312,6 +308,7 @@ void ChunkManager::drain_generate_results()
 
 void ChunkManager::drain_light_results()
 {
+    ZoneScopedN("ChunkManager::DrainLightResults");
     ChunkLightBuildResult result;
     while (_lightResults.try_dequeue(result))
     {
@@ -349,8 +346,7 @@ void ChunkManager::drain_light_results()
         record.lightVersion += 1;
         record.litAgainstSignature = result.neighborhoodSignature;
         record.lightState = LightState::Ready;
-        record.meshState = MeshState::Missing;
-        record.meshedAgainstSignature = 0;
+        record.meshState = MeshState::Stale;
         record.uploadPending = false;
         result.chunk->_state.store(ChunkState::Generated, std::memory_order::release);
     }
@@ -358,6 +354,7 @@ void ChunkManager::drain_light_results()
 
 void ChunkManager::drain_mesh_results()
 {
+    ZoneScopedN("ChunkManager::DrainMeshResults");
     ChunkMeshBuildResult result;
     while (_meshResults.try_dequeue(result))
     {
@@ -488,6 +485,9 @@ void ChunkManager::run_scheduler()
     TracyPlot("Chunk Jobs InFlight Generate", static_cast<int64_t>(generateJobsInFlight));
     TracyPlot("Chunk Jobs InFlight Light", static_cast<int64_t>(lightJobsInFlight));
     TracyPlot("Chunk Jobs InFlight Mesh", static_cast<int64_t>(meshJobsInFlight));
+    TracyPlot("Chunk Jobs Queued Generate", static_cast<int64_t>(generateJobsQueued));
+    TracyPlot("Chunk Jobs Queued Light", static_cast<int64_t>(lightJobsQueued));
+    TracyPlot("Chunk Jobs Queued Mesh", static_cast<int64_t>(meshJobsQueued));
 
     for (Chunk* const chunk : prioritizedChunks)
     {
@@ -498,54 +498,25 @@ void ChunkManager::run_scheduler()
         }
 
         ChunkRecord& record = runtime->record;
-        if ((generateJobsQueued + generateJobsInFlight) < _maxGenerateJobsInFlight &&
-            generateJobsQueued < MaxGenerateJobsPerTick &&
-            _scheduler.should_generate(record))
+        if (_scheduler.should_generate(record))
         {
             queue_generate(chunk);
             ++generateJobsQueued;
             continue;
         }
 
-        ChunkNeighborhood neighborhood{};
-        uint64_t lightSignature = 0;
-        const bool lightNeighborsReady = required_neighbors_have_data(record.coord, lightSignature, neighborhood);
-
-        if (record.lightState == LightState::Ready &&
-            lightNeighborsReady &&
-            record.litAgainstSignature != 0 &&
-            record.litAgainstSignature != lightSignature)
+        if (try_queue_light_for_chunk(chunk))
         {
-            record.lightState = LightState::Stale;
-        }
-
-        if ((lightJobsQueued + lightJobsInFlight) < _maxLightJobsInFlight &&
-            lightJobsQueued < MaxLightJobsPerTick &&
-            _scheduler.should_light(record, lightNeighborsReady, lightSignature))
-        {
-            queue_light(chunk, lightSignature, neighborhood);
             ++lightJobsQueued;
-            continue;
         }
 
+        ChunkNeighborhood neighborhood{};
         uint64_t meshSignature = 0;
         const bool meshNeighborsReady = required_neighbors_have_lighting(record.coord, meshSignature, neighborhood);
-
-        if ((record.meshState == MeshState::Uploaded || record.meshState == MeshState::MeshReady) &&
-            meshNeighborsReady &&
-            record.meshedAgainstSignature != 0 &&
-            record.meshedAgainstSignature != meshSignature)
-        {
-            record.meshState = MeshState::Stale;
-        }
-
-        if ((meshJobsQueued + meshJobsInFlight) < _maxMeshJobsInFlight &&
-            meshJobsQueued < MaxMeshJobsPerTick &&
-            _scheduler.should_mesh(record, meshNeighborsReady, meshSignature))
+        if (_scheduler.should_mesh(record, meshNeighborsReady, meshSignature))
         {
             queue_mesh(chunk, meshSignature, neighborhood);
             ++meshJobsQueued;
-            continue;
         }
 
         if (_scheduler.should_upload(record))
@@ -562,6 +533,10 @@ void ChunkManager::run_scheduler()
             });
         }
     }
+
+    TracyPlot("Chunk Jobs Queued Generate", static_cast<int64_t>(generateJobsQueued));
+    TracyPlot("Chunk Jobs Queued Light", static_cast<int64_t>(lightJobsQueued));
+    TracyPlot("Chunk Jobs Queued Mesh", static_cast<int64_t>(meshJobsQueued));
 }
 
 void ChunkManager::reset_chunk_runtime(Chunk* chunk)
@@ -628,6 +603,7 @@ void ChunkManager::mark_chunk_dirty(Chunk* chunk, const bool dataChanged, const 
 
 void ChunkManager::queue_generate(Chunk* const chunk)
 {
+    ZoneScopedN("ChunkManager::QueueGenerate");
     ChunkRuntime* const runtime = runtime_for(chunk);
     if (runtime == nullptr)
     {
@@ -643,7 +619,7 @@ void ChunkManager::queue_generate(Chunk* const chunk)
         ? record.data->position
         : glm::ivec2(coord.x * _geometry.chunk_voxel_width(), coord.z * _geometry.chunk_voxel_width());
 
-    _threadPool.post([this, chunk, generationId, coord, position]() noexcept
+    _generateThreadPool.post([this, chunk, generationId, coord, position]() noexcept
     {
         auto generated = std::make_shared<ChunkData>(
             coord,
@@ -662,6 +638,7 @@ void ChunkManager::queue_generate(Chunk* const chunk)
 
 void ChunkManager::queue_light(Chunk* const chunk, const uint64_t neighborhoodSignature, const ChunkNeighborhood& neighborhood)
 {
+    ZoneScopedN("ChunkManager::QueueLight");
     ChunkRuntime* const runtime = runtime_for(chunk);
     if (runtime == nullptr)
     {
@@ -674,7 +651,7 @@ void ChunkManager::queue_light(Chunk* const chunk, const uint64_t neighborhoodSi
     const uint32_t generationId = record.chunkGenerationId;
     const uint32_t dataVersion = record.dataVersion;
 
-    _threadPool.post([this, chunk, generationId, dataVersion, neighborhoodSignature, neighborhood]() noexcept
+    _lightThreadPool.post([this, chunk, generationId, dataVersion, neighborhoodSignature, neighborhood]() noexcept
     {
         auto litData = ChunkLighting::solve_skylight(neighborhood);
 
@@ -689,8 +666,12 @@ void ChunkManager::queue_light(Chunk* const chunk, const uint64_t neighborhoodSi
     });
 }
 
-void ChunkManager::queue_mesh(Chunk* const chunk, const uint64_t neighborhoodSignature, const ChunkNeighborhood& neighborhood)
+void ChunkManager::queue_mesh(
+    Chunk* const chunk,
+    const uint64_t neighborhoodSignature,
+    const ChunkNeighborhood& neighborhood)
 {
+    ZoneScopedN("ChunkManager::QueueMesh");
     ChunkRuntime* const runtime = runtime_for(chunk);
     if (runtime == nullptr)
     {
@@ -704,7 +685,7 @@ void ChunkManager::queue_mesh(Chunk* const chunk, const uint64_t neighborhoodSig
     const uint32_t dataVersion = record.dataVersion;
     const WorldGeometry geometry = _geometry;
 
-    _threadPool.post([this, chunk, generationId, dataVersion, neighborhoodSignature, neighborhood, geometry]() noexcept
+    _meshThreadPool.post([this, chunk, generationId, dataVersion, neighborhoodSignature, neighborhood, geometry]() noexcept
     {
         ChunkMesher mesher{ neighborhood, geometry, _ambientOcclusionEnabled };
         auto meshData = mesher.generate_mesh();
@@ -718,6 +699,41 @@ void ChunkManager::queue_mesh(Chunk* const chunk, const uint64_t neighborhoodSig
             .meshData = std::move(meshData)
         });
     });
+}
+
+bool ChunkManager::try_queue_light_for_chunk(Chunk* const chunk)
+{
+    if (chunk == nullptr)
+    {
+        return false;
+    }
+
+    ChunkRuntime* const runtime = runtime_for(chunk);
+    if (runtime == nullptr)
+    {
+        return false;
+    }
+
+    ChunkRecord& record = runtime->record;
+    ChunkNeighborhood neighborhood{};
+    uint64_t lightSignature = 0;
+    const bool lightNeighborsReady = required_neighbors_have_data(record.coord, lightSignature, neighborhood);
+
+    if (record.lightState == LightState::Ready &&
+        lightNeighborsReady &&
+        record.litAgainstSignature != 0 &&
+        record.litAgainstSignature != lightSignature)
+    {
+        record.lightState = LightState::Stale;
+    }
+
+    if (_scheduler.should_light(record, lightNeighborsReady, lightSignature))
+    {
+        queue_light(chunk, lightSignature, neighborhood);
+        return true;
+    }
+
+    return false;
 }
 
 bool ChunkManager::try_dequeue_render_reset(ChunkRenderResetEvent& event)
