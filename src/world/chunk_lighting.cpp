@@ -223,56 +223,58 @@ std::shared_ptr<ChunkData> ChunkLighting::solve_skylight(const ChunkNeighborhood
 
     {
         ZoneScopedN("ChunkLighting::SeedSkylightPropagation");
-        for (int x = 0; x < lightDomainSize; ++x)
+        constexpr std::array<glm::ivec2, 4> SeedOffsets{{
+            { 1, 0 },
+            { 0, 1 },
+            { 1, 1 },
+            { -1, 1 }
+        }};
+
+        const auto maybe_seed_pair = [&](const int fromX, const int y, const int fromZ, const int toX, const int toZ)
+        {
+            LightCell& fromCell = domain[light_index(lightDomainSize, fromX, y, fromZ)];
+            LightCell& toCell = domain[light_index(lightDomainSize, toX, y, toZ)];
+            if (fromCell.solid || toCell.solid || fromCell.sunlight <= 1)
+            {
+                return;
+            }
+
+            const uint8_t attenuation = sunlight_attenuation(toCell.water, y, seaLevel, false);
+            if (fromCell.sunlight <= attenuation)
+            {
+                return;
+            }
+
+            const uint8_t propagated = static_cast<uint8_t>(fromCell.sunlight - attenuation);
+            if (toCell.sunlight >= propagated)
+            {
+                return;
+            }
+
+            skylightFrontier.push_back(LightCoord{
+                .x = static_cast<uint16_t>(fromX),
+                .y = static_cast<uint16_t>(y),
+                .z = static_cast<uint16_t>(fromZ)
+            });
+        };
+
+        for (int y = 0; y < lightDomainHeight; ++y)
         {
             for (int z = 0; z < lightDomainSize; ++z)
             {
-                for (int y = 0; y < lightDomainHeight; ++y)
+                for (int x = 0; x < lightDomainSize; ++x)
                 {
-                    const LightCell& cell = domain[light_index(lightDomainSize, x, y, z)];
-                    if (cell.solid || cell.sunlight <= 1)
-                    {
-                        continue;
-                    }
-
-                    bool seedsPropagation = false;
-                    for (const glm::ivec3 offset : PropagationOffsets)
+                    for (const glm::ivec2 offset : SeedOffsets)
                     {
                         const int nextX = x + offset.x;
-                        const int nextY = y + offset.y;
-                        const int nextZ = z + offset.z;
-                        if (!in_bounds(lightDomainSize, lightDomainHeight, nextX, nextY, nextZ))
+                        const int nextZ = z + offset.y;
+                        if (!in_bounds(lightDomainSize, lightDomainHeight, nextX, y, nextZ))
                         {
                             continue;
                         }
 
-                        const LightCell& nextCell = domain[light_index(lightDomainSize, nextX, nextY, nextZ)];
-                        if (nextCell.solid)
-                        {
-                            continue;
-                        }
-
-                        const uint8_t attenuation = sunlight_attenuation(nextCell.water, nextY, seaLevel, offset.y < 0);
-                        if (cell.sunlight <= attenuation)
-                        {
-                            continue;
-                        }
-
-                        const uint8_t propagated = static_cast<uint8_t>(cell.sunlight - attenuation);
-                        if (nextCell.sunlight < propagated)
-                        {
-                            seedsPropagation = true;
-                            break;
-                        }
-                    }
-
-                    if (seedsPropagation)
-                    {
-                        skylightFrontier.push_back(LightCoord{
-                            .x = static_cast<uint16_t>(x),
-                            .y = static_cast<uint16_t>(y),
-                            .z = static_cast<uint16_t>(z)
-                        });
+                        maybe_seed_pair(x, y, z, nextX, nextZ);
+                        maybe_seed_pair(nextX, y, nextZ, x, z);
                     }
                 }
             }
