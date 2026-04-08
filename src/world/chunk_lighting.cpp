@@ -135,6 +135,8 @@ std::shared_ptr<ChunkData> ChunkLighting::solve_skylight(const ChunkNeighborhood
         static_cast<size_t>(lightDomainSize) *
         static_cast<size_t>(lightDomainSize) *
         static_cast<size_t>(lightDomainHeight));
+    std::vector<LightCoord> localLightFrontier{};
+    localLightFrontier.reserve(64);
 
     {
         ZoneScopedN("ChunkLighting::BuildDomain");
@@ -173,6 +175,11 @@ std::shared_ptr<ChunkData> ChunkLighting::solve_skylight(const ChunkNeighborhood
                         static_cast<uint8_t>((static_cast<uint16_t>(emission.color.g) * intensity) / 255),
                         static_cast<uint8_t>((static_cast<uint16_t>(emission.color.b) * intensity) / 255)
                     };
+                    localLightFrontier.push_back(LightCoord{
+                        .x = static_cast<uint16_t>(x),
+                        .y = static_cast<uint16_t>(y),
+                        .z = static_cast<uint16_t>(z)
+                    });
                 }
             }
         }
@@ -337,30 +344,9 @@ std::shared_ptr<ChunkData> ChunkLighting::solve_skylight(const ChunkNeighborhood
         }
     }
 
-    std::vector<LightCoord> localLightFrontier{};
-    localLightFrontier.reserve(128);
     {
         ZoneScopedN("ChunkLighting::SeedLocalLight");
-        for (int x = 0; x < lightDomainSize; ++x)
-        {
-            for (int z = 0; z < lightDomainSize; ++z)
-            {
-                for (int y = 0; y < lightDomainHeight; ++y)
-                {
-                    const LightCell& cell = domain[light_index(lightDomainSize, x, y, z)];
-                    if (!has_any_local_light(cell.localLight))
-                    {
-                        continue;
-                    }
-
-                    localLightFrontier.push_back(LightCoord{
-                        .x = static_cast<uint16_t>(x),
-                        .y = static_cast<uint16_t>(y),
-                        .z = static_cast<uint16_t>(z)
-                    });
-                }
-            }
-        }
+        TracyPlot("ChunkLighting Local Emitters", static_cast<int64_t>(localLightFrontier.size()));
     }
     TracyPlot("ChunkLighting Local Frontier Seeds", static_cast<int64_t>(localLightFrontier.size()));
 

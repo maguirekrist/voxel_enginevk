@@ -26,12 +26,13 @@ namespace
             return ChunkWorkerBudget{};
         }
 
-        // Leave some headroom for the main/render thread while splitting work by stage.
-        const unsigned int desiredThreads = hardwareThreads > 2 ? hardwareThreads - 1 : hardwareThreads;
-        const int totalWorkers = static_cast<int>(std::clamp(desiredThreads, 4u, 8u));
-        const int meshWorkers = std::max(2, totalWorkers / 3);
-        const int lightWorkers = std::max(1, totalWorkers / 4);
-        const int generateWorkers = std::max(1, totalWorkers - meshWorkers - lightWorkers);
+        // Background chunk work can use more cores than the previous conservative cap,
+        // but still leave headroom for the main/render threads and the OS.
+        const unsigned int desiredThreads = hardwareThreads > 4 ? hardwareThreads - 2 : hardwareThreads;
+        const int totalWorkers = static_cast<int>(std::clamp(desiredThreads, 4u, 12u));
+        const int lightWorkers = std::max(2, totalWorkers / 3);
+        const int meshWorkers = std::max(2, totalWorkers / 4);
+        const int generateWorkers = std::max(2, totalWorkers - lightWorkers - meshWorkers);
         return ChunkWorkerBudget{
             .generateWorkers = generateWorkers,
             .lightWorkers = lightWorkers,
