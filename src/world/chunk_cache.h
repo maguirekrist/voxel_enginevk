@@ -14,7 +14,7 @@ class ChunkCache {
     int m_chunkVoxelHeight{static_cast<int>(CHUNK_HEIGHT)};
     mutable std::shared_mutex m_mutex{};
 
-    [[nodiscard]] std::optional<std::size_t> get_chunk_index(ChunkCoord coord) const;
+    [[nodiscard]] std::optional<std::size_t> get_chunk_index_unlocked(ChunkCoord coord) const;
 
     std::vector<Chunk*> slide_east();
     std::vector<Chunk*> slide_west();

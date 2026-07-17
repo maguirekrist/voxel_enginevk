@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <memory>
 #include <vector>
 #include <constants.h>
@@ -236,6 +237,13 @@ enum class ChunkState : uint8_t
 
 struct ChunkData
 {
+    enum class CachedPresenceState : int8_t
+    {
+        Unknown = -1,
+        No = 0,
+        Yes = 1
+    };
+
     ChunkCoord coord{0, 0};
     glm::ivec2 position{0, 0};
     int voxelWidth{static_cast<int>(CHUNK_SIZE)};
@@ -243,23 +251,34 @@ struct ChunkData
     ChunkBlocks blocks{};
     std::shared_ptr<AppearanceBuffer> terrainAppearance{};
     std::vector<VoxelDecorationPlacement> voxelDecorations{};
+    mutable std::atomic<CachedPresenceState> emissivePresence{CachedPresenceState::Unknown};
 
     ChunkData() = default;
+    ChunkData(const ChunkData& other);
+    ChunkData& operator=(const ChunkData& other);
     ChunkData(
         ChunkCoord chunkCoord,
         glm::ivec2 voxelOrigin,
         int chunkVoxelWidth = static_cast<int>(CHUNK_SIZE),
-        int chunkVoxelHeight = static_cast<int>(CHUNK_HEIGHT)) :
+        int chunkVoxelHeight = static_cast<int>(CHUNK_HEIGHT),
+        bool allocateBlockStorage = true) :
         coord(chunkCoord),
         position(voxelOrigin),
         voxelWidth(chunkVoxelWidth),
         voxelHeight(chunkVoxelHeight),
-        blocks(chunkVoxelWidth, chunkVoxelHeight, chunkVoxelWidth)
+        blocks(
+            allocateBlockStorage ? chunkVoxelWidth : 0,
+            allocateBlockStorage ? chunkVoxelHeight : 0,
+            allocateBlockStorage ? chunkVoxelWidth : 0)
     {
     }
 
     void generate();
     void apply_structure_edits(std::span<const StructureBlockEdit> edits);
+    void mark_emissive_blocks_present() noexcept;
+    void invalidate_cached_properties() noexcept;
+    [[nodiscard]] bool has_emissive_blocks() const;
+    [[nodiscard]] bool has_block_storage() const noexcept;
 
     [[nodiscard]] bool contains_world_position(const glm::ivec3& worldPos) const;
     [[nodiscard]] glm::ivec3 to_local_position(const glm::ivec3& worldPos) const;

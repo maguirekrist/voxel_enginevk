@@ -4,11 +4,12 @@
 
 #include "chunk_cache.h"
 
+#include <tracy/Tracy.hpp>
+
 
 std::optional<std::size_t>
-ChunkCache::get_chunk_index(const ChunkCoord coord) const
+ChunkCache::get_chunk_index_unlocked(const ChunkCoord coord) const
 {
-    std::shared_lock lock(m_mutex);
     const int rx = coord.x - m_origin.x;
     const int rz = coord.z - m_origin.z;
 
@@ -30,6 +31,7 @@ ChunkCache::get_chunk_index(const ChunkCoord coord) const
 
 std::vector<Chunk*> ChunkCache::slide_east()
 {
+    ZoneScopedN("ChunkCache::slide_east");
     std::vector<Chunk*> chunks;
     const auto origin_col = m_origin.z + m_radius;
     const auto left_col = origin_col - m_radius;
@@ -50,6 +52,7 @@ std::vector<Chunk*> ChunkCache::slide_east()
 
 std::vector<Chunk*> ChunkCache::slide_west()
 {
+    ZoneScopedN("ChunkCache::slide_west");
     std::vector<Chunk*> chunks;
     const auto origin_col = m_origin.z + m_radius;
     const auto right_col = origin_col + m_radius;
@@ -71,7 +74,7 @@ std::vector<Chunk*> ChunkCache::slide_west()
 
 std::vector<Chunk*> ChunkCache::slide_north()
 {
-    std::println("Slide North");
+    ZoneScopedN("ChunkCache::slide_north");
     std::vector<Chunk*> chunks;
     const auto origin_row = m_origin.x + m_radius;
     const auto bottom_row = origin_row - m_radius;
@@ -93,7 +96,7 @@ std::vector<Chunk*> ChunkCache::slide_north()
 
 std::vector<Chunk*> ChunkCache::slide_south()
 {
-    std::println("Slide South");
+    ZoneScopedN("ChunkCache::slide_south");
     std::vector<Chunk*> chunks;
     const auto origin_row = m_origin.x + m_radius;
     const auto top_row = origin_row + m_radius;
@@ -155,7 +158,7 @@ ChunkCache::~ChunkCache() = default;
 Chunk* ChunkCache::get_chunk(const ChunkCoord coord) const
 {
     std::shared_lock lock(m_mutex);
-    auto chunk_index = get_chunk_index(coord);
+    auto chunk_index = get_chunk_index_unlocked(coord);
     if (chunk_index.has_value())
     {
         return m_chunks[chunk_index.value()].get();
@@ -167,6 +170,7 @@ Chunk* ChunkCache::get_chunk(const ChunkCoord coord) const
 //
 std::vector<Chunk*> ChunkCache::slide(const ChunkCoord delta)
 {
+    ZoneScopedN("ChunkCache::slide");
     std::unique_lock lock(m_mutex);
     std::vector<Chunk*> chunks;
     if (delta.x == 1)

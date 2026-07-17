@@ -13,7 +13,7 @@ Block* World::get_block(const glm::vec3& worldPos) const
     }
 
     auto chunk = get_chunk(worldPos);
-    if (chunk != nullptr)
+    if (chunk != nullptr && chunk->_data != nullptr && chunk->_data->has_block_storage())
     {
         return &chunk->_data->blocks[localPos.x][localPos.y][localPos.z];
     }

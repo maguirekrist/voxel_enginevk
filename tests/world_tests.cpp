@@ -129,6 +129,32 @@ TEST(WorldCoordinatesTest, WrapsPositiveAndNegativeCoordinatesCorrectly)
     EXPECT_EQ(negativeY.y, -1);
 }
 
+TEST(WorldCoordinatesTest, PlaceholderChunkWithoutStorageDoesNotExposeVoxelContents)
+{
+    ChunkData placeholder{
+        ChunkCoord{0, 0},
+        glm::ivec2(0, 0),
+        static_cast<int>(CHUNK_SIZE),
+        static_cast<int>(CHUNK_HEIGHT),
+        false
+    };
+
+    EXPECT_FALSE(placeholder.has_block_storage());
+    EXPECT_FALSE(placeholder.contains_world_position(glm::ivec3(0, 0, 0)));
+    EXPECT_FALSE(placeholder.has_emissive_blocks());
+
+    ChunkNeighborhood placeholderNeighborhood{};
+    placeholderNeighborhood.center = std::make_shared<ChunkData>(placeholder);
+    EXPECT_EQ(ChunkLighting::solve_skylight(placeholderNeighborhood), nullptr);
+    EXPECT_FALSE(sample_block(placeholderNeighborhood, 0, 0, 0).has_value());
+
+    const world_lighting::SampledWorldLight sampled = world_lighting::sample_baked_world_light(
+        placeholder,
+        glm::vec3(0.2f, 0.3f, 0.4f));
+    EXPECT_FLOAT_EQ(sampled.bakedSunlight, 1.0f);
+    EXPECT_EQ(sampled.bakedLocalLight, glm::vec3(0.0f));
+}
+
 TEST(WorldCollisionTest, IntersectsSolidBlocksEnumeratesOverlappingVoxelRange)
 {
     const AABB bounds{
@@ -195,6 +221,7 @@ TEST(ChunkLightingTest, SkylightDistinguishesOpenSkyFromRoofedCells)
     const auto litRoofed = ChunkLighting::solve_skylight(neighborhood);
     ASSERT_NE(litRoofed, nullptr);
     EXPECT_LT(litRoofed->blocks[testX][roofY - 1][testZ]._sunlight, MAX_LIGHT_LEVEL);
+    EXPECT_GT(litRoofed->blocks[testX][roofY - 1][testZ]._sunlight, 0);
 }
 
 TEST(ChunkLightingTest, LampLocalLightPropagatesAndIsBlockedBySolidWall)

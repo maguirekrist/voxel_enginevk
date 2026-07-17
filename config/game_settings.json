@@ -55,8 +55,8 @@
         "y": 0.6914027333259583,
         "z": 0.5441176891326904
       },
-      "fogDistanceOffset": -111.69999694824219,
-      "fogDistanceRange": 63.0,
+      "fogDistanceOffset": -60.0,
+      "fogDistanceRange": 60.0,
       "fogHeightMax": 15000.0,
       "fogHeightMin": 0.0,
       "hemiStrength": 0.7649999856948853,
@@ -130,7 +130,7 @@
     "gravity": 24.0,
     "jumpVelocity": 8.5,
     "maxFallSpeed": 30.0,
-    "moveSpeed": 39.099998474121094
+    "moveSpeed": 4.5
   },
   "version": 4,
   "world": {

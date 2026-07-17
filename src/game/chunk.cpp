@@ -3,13 +3,45 @@
 #include <tracy/Tracy.hpp>
 #include <render/mesh_release_queue.h>
 
+ChunkData::ChunkData(const ChunkData& other) :
+    coord(other.coord),
+    position(other.position),
+    voxelWidth(other.voxelWidth),
+    voxelHeight(other.voxelHeight),
+    blocks(other.blocks),
+    terrainAppearance(other.terrainAppearance),
+    voxelDecorations(other.voxelDecorations),
+    emissivePresence(other.emissivePresence.load(std::memory_order_relaxed))
+{
+}
+
+ChunkData& ChunkData::operator=(const ChunkData& other)
+{
+    if (this == &other)
+    {
+        return *this;
+    }
+
+    coord = other.coord;
+    position = other.position;
+    voxelWidth = other.voxelWidth;
+    voxelHeight = other.voxelHeight;
+    blocks = other.blocks;
+    terrainAppearance = other.terrainAppearance;
+    voxelDecorations = other.voxelDecorations;
+    emissivePresence.store(other.emissivePresence.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    return *this;
+}
+
 void Chunk::reset(const ChunkCoord chunkCoord, const int chunkVoxelWidth, const int chunkVoxelHeight)
 {
+    ZoneScopedN("Chunk::reset");
     _data = std::make_shared<ChunkData>(
         chunkCoord,
         glm::ivec2(chunkCoord.x * chunkVoxelWidth, chunkCoord.z * chunkVoxelWidth),
         chunkVoxelWidth,
-        chunkVoxelHeight);
+        chunkVoxelHeight,
+        false);
     _state = ChunkState::Uninitialized;
     _gen.fetch_add(1, std::memory_order_acq_rel);
 
@@ -20,6 +52,7 @@ void Chunk::reset(const ChunkCoord chunkCoord, const int chunkVoxelWidth, const 
 void ChunkData::generate()
 {
     ZoneScopedN("Generate Chunk Data");
+    emissivePresence.store(CachedPresenceState::No, std::memory_order_relaxed);
     const TerrainGenerator& terrainGenerator = TerrainGenerator::instance();
     WorldGenerationChunkResult generation{};
     {
@@ -89,12 +122,80 @@ void ChunkData::apply_structure_edits(const std::span<const StructureBlockEdit> 
             continue;
         }
 
+        const Block& previousBlock = blocks[localPos.x][localPos.y][localPos.z];
+        const bool removedEmitter = get_block_emission(previousBlock._type).emits && !get_block_emission(edit.block._type).emits;
         blocks[localPos.x][localPos.y][localPos.z] = edit.block;
+        if (get_block_emission(edit.block._type).emits)
+        {
+            mark_emissive_blocks_present();
+        }
+        else if (removedEmitter)
+        {
+            emissivePresence.store(CachedPresenceState::Unknown, std::memory_order_relaxed);
+        }
     }
+}
+
+void ChunkData::mark_emissive_blocks_present() noexcept
+{
+    emissivePresence.store(CachedPresenceState::Yes, std::memory_order_relaxed);
+}
+
+void ChunkData::invalidate_cached_properties() noexcept
+{
+    emissivePresence.store(CachedPresenceState::Unknown, std::memory_order_relaxed);
+}
+
+bool ChunkData::has_emissive_blocks() const
+{
+    if (!has_block_storage())
+    {
+        emissivePresence.store(CachedPresenceState::No, std::memory_order_relaxed);
+        return false;
+    }
+
+    const CachedPresenceState cachedPresence = emissivePresence.load(std::memory_order_relaxed);
+    if (cachedPresence == CachedPresenceState::Yes)
+    {
+        return true;
+    }
+
+    if (cachedPresence == CachedPresenceState::No)
+    {
+        return false;
+    }
+
+    for (int x = 0; x < voxelWidth; ++x)
+    {
+        for (int z = 0; z < voxelWidth; ++z)
+        {
+            for (int y = 0; y < voxelHeight; ++y)
+            {
+                if (get_block_emission(blocks[x][y][z]._type).emits)
+                {
+                    emissivePresence.store(CachedPresenceState::Yes, std::memory_order_relaxed);
+                    return true;
+                }
+            }
+        }
+    }
+
+    emissivePresence.store(CachedPresenceState::No, std::memory_order_relaxed);
+    return false;
+}
+
+bool ChunkData::has_block_storage() const noexcept
+{
+    return blocks.width() > 0 && blocks.height() > 0 && blocks.depth() > 0;
 }
 
 bool ChunkData::contains_world_position(const glm::ivec3& worldPos) const
 {
+    if (!has_block_storage())
+    {
+        return false;
+    }
+
     return worldPos.x >= position.x &&
         worldPos.x < position.x + voxelWidth &&
         worldPos.z >= position.y &&
@@ -124,7 +225,8 @@ Chunk::Chunk(const ChunkCoord coord, const int chunkVoxelWidth, const int chunkV
         coord,
         glm::ivec2(coord.x * chunkVoxelWidth, coord.z * chunkVoxelWidth),
         chunkVoxelWidth,
-        chunkVoxelHeight)),
+        chunkVoxelHeight,
+        false)),
     _meshData(std::make_shared<ChunkMeshData>())
 {
 }

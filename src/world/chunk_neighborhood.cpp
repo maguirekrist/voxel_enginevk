@@ -40,7 +40,7 @@ const ChunkData* ChunkNeighborhood::get_by_offset(const int deltaX, const int de
 
 std::optional<BlockSample> sample_block(const ChunkNeighborhood& neighborhood, const int localX, const int y, const int localZ)
 {
-    if (neighborhood.center == nullptr)
+    if (neighborhood.center == nullptr || !neighborhood.center->has_block_storage())
     {
         return std::nullopt;
     }
@@ -68,7 +68,7 @@ std::optional<BlockSample> sample_block(const ChunkNeighborhood& neighborhood, c
     }
 
     const ChunkData* const neighbor = neighborhood.get_by_offset(deltaX, deltaZ);
-    if (neighbor == nullptr)
+    if (neighbor == nullptr || !neighbor->has_block_storage())
     {
         return std::nullopt;
     }

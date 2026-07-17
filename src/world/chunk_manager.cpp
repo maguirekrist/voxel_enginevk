@@ -64,10 +64,12 @@ ChunkManager::~ChunkManager() = default;
 
 void ChunkManager::update_player_position(const glm::vec3& position)
 {
+    ZoneScopedN("ChunkManager::update_player_position");
     const ChunkCoord playerChunk = World::get_chunk_coordinates(position, _geometry);
 
     if (playerChunk != _lastPlayerChunk || _initialLoad)
     {
+        ZoneScopedN("ChunkManager::HandlePlayerChunkTransition");
         const auto changeX = playerChunk.x - _lastPlayerChunk.x;
         const auto changeZ = playerChunk.z - _lastPlayerChunk.z;
         _lastPlayerChunk = playerChunk;
@@ -80,22 +82,32 @@ void ChunkManager::update_player_position(const glm::vec3& position)
         }
         else
         {
-            auto new_chunks = m_chunkCache->slide({ changeX, changeZ });
-
-            for (Chunk* const chunk : new_chunks)
+            std::vector<Chunk*> new_chunks{};
             {
-                reset_chunk_runtime(chunk);
-                _renderResetEvents.enqueue(ChunkRenderResetEvent{
-                    .chunk = chunk,
-                    .generation = chunk->_gen.load(std::memory_order::acquire)
-                });
+                ZoneScopedN("ChunkManager::SlideChunkCache");
+                new_chunks = m_chunkCache->slide({ changeX, changeZ });
+            }
+
+            {
+                ZoneScopedN("ChunkManager::ResetRecycledChunks");
+                for (Chunk* const chunk : new_chunks)
+                {
+                    reset_chunk_runtime(chunk);
+                    _renderResetEvents.enqueue(ChunkRenderResetEvent{
+                        .chunk = chunk,
+                        .generation = chunk->_gen.load(std::memory_order_acquire)
+                    });
+                }
             }
 
         }
     }
 
     drain_generate_results();
-    apply_pending_world_edits();
+    {
+        ZoneScopedN("ChunkManager::ApplyPendingWorldEdits");
+        apply_pending_world_edits();
+    }
     drain_light_results();
     drain_mesh_results();
     run_scheduler();
@@ -431,10 +443,22 @@ void ChunkManager::apply_pending_world_edits()
         }
 
         const bool opacityChanged = existingBlock._solid != edit->newBlock._solid;
+        const bool removedEmitter = get_block_emission(existingBlock._type).emits && !get_block_emission(edit->newBlock._type).emits;
         Block updatedBlock = edit->newBlock;
         updatedBlock._sunlight = 0;
         updatedBlock._localLight = {};
         existingBlock = updatedBlock;
+        if (ownerRecord.data != nullptr)
+        {
+            if (get_block_emission(updatedBlock._type).emits)
+            {
+                ownerRecord.data->mark_emissive_blocks_present();
+            }
+            else if (removedEmitter)
+            {
+                ownerRecord.data->invalidate_cached_properties();
+            }
+        }
 
         for (const DirtyChunkMark& mark : _dirtyTracker.affected_chunks(ownerRecord.coord, localPos, ownerRecord.data->voxelWidth))
         {

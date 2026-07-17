@@ -42,7 +42,7 @@ std::optional<RaycastResult> Camera::get_target_block(World& world, const glm::v
     {
         auto current_chunk = world.get_chunk(geometry.voxel_to_world(glm::vec3(voxelPos)));
 
-        if (current_chunk == nullptr) return std::nullopt;
+        if (current_chunk == nullptr || current_chunk->_data == nullptr || !current_chunk->_data->has_block_storage()) return std::nullopt;
 
         const auto localPos = current_chunk->_data->to_local_position(voxelPos);
         auto block = current_chunk->_data->blocks[localPos.x][localPos.y][localPos.z];
